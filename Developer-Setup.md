@@ -60,7 +60,9 @@ Beware: running `bin/bootstrap_development.sh.` will take over an hour, but, for
 
 ## Set Up Eclipse
 
-Some Impala developers use IntelliJ and ??. I prefer Eclipse. Follow [these instructions](https://cwiki.apache.org/confluence/display/IMPALA/Eclipse+Setup+for+Impala+Development). It is helpful to add the AnyEdit Tools plugin from Help &rarr; Eclipse Marketplace.
+Some Impala developers use IntelliJ and ??. I prefer Eclipse. Follow [these instructions](https://cwiki.apache.org/confluence/display/IMPALA/Eclipse+Setup+for+Impala+Development), which worked for the latest Photon release of Eclipse.
+
+It is helpful to add the AnyEdit Tools plugin from Help &rarr; Eclipse Marketplace.
 
 
  
