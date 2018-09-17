@@ -1,0 +1,66 @@
+Recently had to set up an Impala development environment. Used EC2 for the environment, Mac for the "smart terminal." Here is the rough set of notes. 
+
+## Administrative
+
+Become a part of the Apache Impala community:
+
+* Register on the [Apache JIRA](https://issues.apache.org/jira/browse/IMPALA) (bugtracking system). 
+* Register on the [Apache Gerrit](http://gerrit.cloudera.org:8080/) with your public Github account (code review tool). Go to settings and make sure that you have filled out your name in all the name fields.
+* Join the following mailing lists
+  * dev@impala.apache.org (send mail to dev-subscribe@impala.apache.org)
+  * user@impala.apache.org (send mail to user-subscribe@impala.apache.org)
+  * issues@impala.apache.org (send mail to issues-subscribe@impala.apache.org)
+  * reviews@impala.apache.org (send mail to reviews-subscribe@impala.apache.org)
+* Request dev@impala.apache.org to add you as a contributor on the Apache JIRA bug tracker for the Impala project. This gives you the necessary permissions to assign/unassign/resolve the JIRA issues.
+
+## Provision a VM
+
+The Impala docs suggest that running tests will require peak memory of around 25GB. So, provision a 32GB or larger VM. Many ways to do this. I chose to use AWS:
+
+* Provision a new EC2 VM
+* Choose Ubuntu 16.04
+* For best performance, choose [t2.2xlarge](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ebs-using-volumes.html) instance type.
+* [Add a second hard disk](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ebs-using-volumes.html) with a 200GB disk space.
+
+## Set up VNC
+
+Start VNC server.
+```
+vncserver -geometry 2550x1540 :2 (feel free to change the resolution to match your monitor screen)
+Type a new VNC password<Enter>
+Verify a new VNC password<Enter>
+Type n<Enter>
+```
+
+Note: 2 is the display number. You will need this number to connect from your VNC client to
+      the server.
+
+Connect from your local machine to the remote server via VNC. You need to install a VNC viewer for this. Use the following URL format to connect to VNC: [host]:[display number].
+
+But, if you use the MAC follow [these instructions](https://til.hashrocket.com/posts/69cbe9b2c3-how-to-use-the-hidden-vnc-client-in-mac-osx) and use [host]:[port number]. Using the display number will cause connect failures.
+
+When you first start the XFCE session, it will prompt you whether you want to start a default config or an empty panel. Choose to start with a default config.
+
+Tweak the XFCE GUI settings.
+
+* Go to Applications &rarr; Settings &rarr; Appearance
+* Go to Fonts tab
+  * Tick "Enable anti-aliasing"
+  * Untick "Custom DPI setting" and tick it back "Custom DPI setting"
+  * Tick "Enable anti-aliasing" (seems to get reset above)
+* Go to Applications &rarr; Settings &rarr; Window Manager
+* Go to Keyboard tab
+  * Clear all keyboard shortcuts (there is a bug in XFCE)
+
+## Set up the Impala Build
+
+Start with [this guide](https://cwiki.apache.org/confluence/display/IMPALA/Bootstrapping+an+Impala+Development+Environment+From+Scratch).
+
+Beware: running `bin/bootstrap_development.sh.` will take over an hour, but, fortunately, you don't have to do it very often. Most of the work involves setting up a Hadoop "mini-cluster" with all the required components and test data. You'll want to leave that running.
+
+## Set Up Eclipse
+
+Some Impala developers use IntelliJ and ??. I prefer Eclipse. Follow [these instructions](https://cwiki.apache.org/confluence/display/IMPALA/Eclipse+Setup+for+Impala+Development). It is helpful to add the AnyEdit Tools plugin from Help &rarr; Eclipse Marketplace.
+
+
+ 
