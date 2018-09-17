@@ -22,6 +22,8 @@ The Impala docs suggest that running tests will require peak memory of around 25
 * For best performance, choose [t2.2xlarge](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ebs-using-volumes.html) instance type.
 * [Add a second hard disk](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ebs-using-volumes.html) with a 200GB disk space.
 
+Create a non-root user for yourself. Other tasks should be done as this user.
+
 ## Set up VNC
 
 Start VNC server.  (Change the resolution to match your monitor screen. Allow about 60 vertical pixels for the VNC title bar.)
