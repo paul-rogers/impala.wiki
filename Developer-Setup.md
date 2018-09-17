@@ -24,9 +24,9 @@ The Impala docs suggest that running tests will require peak memory of around 25
 
 ## Set up VNC
 
-Start VNC server.
+Start VNC server.  (Change the resolution to match your monitor screen. Allow about 60 vertical pixels for the VNC title bar.)
 ```
-vncserver -geometry 2550x1540 :2 (feel free to change the resolution to match your monitor screen)
+vncserver -geometry 2550x1540 :2
 Type a new VNC password<Enter>
 Verify a new VNC password<Enter>
 Type n<Enter>
