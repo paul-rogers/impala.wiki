@@ -66,5 +66,5 @@ Some Impala developers use IntelliJ and ??. I prefer Eclipse. Follow [these inst
 
 It is helpful to add the AnyEdit Tools plugin from Help &rarr; Eclipse Marketplace.
 
-
+Impala appears to use now-restricted classes such as `GarbageCollectorMXBean`. You will get build errors in Eclipse with default settings. Find one of the errors and click on the link to adjust project settings. Change "Forbidden reference (access rules)" to Warning from Error.
  
