@@ -28,6 +28,8 @@ Create a non-root user for yourself. Other tasks should be done as this user.
 
 I've had poor luck using VNC: Impala tends to crash the server and client frequently (perhaps they are buggy.)
 
+Start by installing [XQuartz](https://www.xquartz.org) on your Mac.
+
 Others have had better luck with [`x2go`](https://wiki.x2go.org/doku.php/start). Install both the [client](https://wiki.x2go.org/doku.php/doc:newtox2go) (on your Mac) and the [server](https://wiki.x2go.org/doku.php/doc:installation:x2goserver) (on your Ubuntu host.) 
 
 Use the Gnome desktop environment when connecting (the built-in default for Unbuntu).
