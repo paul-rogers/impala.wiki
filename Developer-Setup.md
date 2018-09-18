@@ -26,13 +26,15 @@ Create a non-root user for yourself. Other tasks should be done as this user.
 
 ## Set up x2go
 
-I've had poor luck using VNC: Impala tends to crash the server and client frequently (perhaps they are buggy.)
+I've had poor luck using VNC: Impala tends to crash the server and client frequently (perhaps they are buggy.) Others have had better luck with [`x2go`](https://wiki.x2go.org/doku.php/start). 
 
-Start by installing [XQuartz](https://www.xquartz.org) on your Mac.
+Start by installing [XQuartz](https://www.xquartz.org) on your Mac. (This is Apple's original XServer spun off as a separate project.)
 
-Others have had better luck with [`x2go`](https://wiki.x2go.org/doku.php/start). Install both the [client](https://wiki.x2go.org/doku.php/doc:newtox2go) (on your Mac) and the [server](https://wiki.x2go.org/doku.php/doc:installation:x2goserver) (on your Ubuntu host.) 
+Install both the [client](https://wiki.x2go.org/doku.php/doc:newtox2go) (on your Mac) and the [server](https://wiki.x2go.org/doku.php/doc:installation:x2goserver) (on your Ubuntu host.) 
 
-Use the Gnome desktop environment when connecting (the built-in default for Unbuntu).
+Using the "Single Application" mode seems to work best. Use the path to your Eclipse install as the command when prompted.
+
+The key drawback is that you'll lose your session each time your Mac goes to sleep. At this point, x2go will hang and you'll need to kill it and restart. The UI is a bit odd. Double-click the connection icon (ghost thing) to connect. If you reconnect, the window will be blank. Resize the window a bit to force a repaint. Some Eclipse UI gestures don't work (such as right-click to run as debug; the Run As command does not appear.) Still, at least this one does not crash within 30 seconds.
 
 ## Set up VNC -- Don't do this
 
