@@ -24,7 +24,17 @@ The Impala docs suggest that running tests will require peak memory of around 25
 
 Create a non-root user for yourself. Other tasks should be done as this user.
 
-## Set up VNC
+## Set up x2go
+
+I've had poor luck using VNC: Impala tends to crash the server and client frequently (perhaps they are buggy.)
+
+Others have had better luck with [`x2go`](https://wiki.x2go.org/doku.php/start). Install both the [client](https://wiki.x2go.org/doku.php/doc:newtox2go) (on your Mac) and the [server](https://wiki.x2go.org/doku.php/doc:installation:x2goserver) (on your Ubuntu host.) 
+
+Use the Gnome desktop environment when connecting (the built-in default for Unbuntu).
+
+## Set up VNC -- Don't do this
+
+(The Impala dev. docs suggest this, but it seems flakey.)
 
 Start VNC server.  (Change the resolution to match your monitor screen. Allow about 60 vertical pixels for the VNC title bar.)
 ```
