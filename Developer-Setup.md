@@ -24,6 +24,16 @@ The Impala docs suggest that running tests will require peak memory of around 25
 
 Create a non-root user for yourself. Other tasks should be done as this user.
 
+## Set Up Eclipse
+
+Some Impala developers use IntelliJ and ??. I prefer Eclipse. Follow [these instructions](https://cwiki.apache.org/confluence/display/IMPALA/Eclipse+Setup+for+Impala+Development), which worked for the latest Photon release of Eclipse.
+
+It is helpful to add the AnyEdit Tools plugin from Help &rarr; Eclipse Marketplace.
+
+Impala appears to use now-restricted classes such as `GarbageCollectorMXBean`. You will get build errors in Eclipse with default settings. Find one of the errors and click on the link to adjust project settings. Change "Forbidden reference (access rules)" to Warning from Error.
+ 
+The above Eclipse page was updated to show a wrapper script you should create to launch Eclipse for use with Impala. Failure to do the `LD_LIBRARY_PATH` setup step will cause unit tests to fail with a missing `libfesupport.so`.
+
 ## Set up x2go
 
 I've had poor luck using VNC: Impala tends to crash the server and client frequently (perhaps they are buggy.) Others have had better luck with [`x2go`](https://wiki.x2go.org/doku.php/start). 
@@ -32,7 +42,7 @@ Start by installing [XQuartz](https://www.xquartz.org) on your Mac. (This is App
 
 Install both the [client](https://wiki.x2go.org/doku.php/doc:newtox2go) (on your Mac) and the [server](https://wiki.x2go.org/doku.php/doc:installation:x2goserver) (on your Ubuntu host.) 
 
-Using the "Single Application" mode seems to work best. Use the path to your Eclipse install as the command when prompted.
+Using the "Single Application" mode seems to work best. Use the path to your Eclipse start script as the command when prompted.
 
 The key drawback is that you'll lose your session each time your Mac goes to sleep. At this point, x2go will hang and you'll need to kill it and restart. The UI is a bit odd. Double-click the connection icon (ghost thing) to connect. If you reconnect, the window will be blank. Resize the window a bit to force a repaint. Some Eclipse UI gestures don't work (such as right-click to run as debug; the Run As command does not appear.) Still, at least this one does not crash within 30 seconds.
 
@@ -75,12 +85,3 @@ Tweak the XFCE GUI settings.
 Start with [this guide](https://cwiki.apache.org/confluence/display/IMPALA/Bootstrapping+an+Impala+Development+Environment+From+Scratch).
 
 Beware: running `bin/bootstrap_development.sh.` will take over an hour, but, fortunately, you don't have to do it very often. Most of the work involves setting up a Hadoop "mini-cluster" with all the required components and test data. You'll want to leave that running.
-
-## Set Up Eclipse
-
-Some Impala developers use IntelliJ and ??. I prefer Eclipse. Follow [these instructions](https://cwiki.apache.org/confluence/display/IMPALA/Eclipse+Setup+for+Impala+Development), which worked for the latest Photon release of Eclipse.
-
-It is helpful to add the AnyEdit Tools plugin from Help &rarr; Eclipse Marketplace.
-
-Impala appears to use now-restricted classes such as `GarbageCollectorMXBean`. You will get build errors in Eclipse with default settings. Find one of the errors and click on the link to adjust project settings. Change "Forbidden reference (access rules)" to Warning from Error.
- 
