@@ -39,7 +39,9 @@ Note: 2 is the display number. You will need this number to connect from your VN
 
 Connect from your local machine to the remote server via VNC. You need to install a VNC viewer for this. Use the following URL format to connect to VNC: [host]:[display number].
 
-But, if you use the MAC follow [these instructions](https://til.hashrocket.com/posts/69cbe9b2c3-how-to-use-the-hidden-vnc-client-in-mac-osx) and use [host]:[port number]. Using the display number will cause connect failures.
+But, if you use the MAC follow [these instructions](https://til.hashrocket.com/posts/69cbe9b2c3-how-to-use-the-hidden-vnc-client-in-mac-osx) and use [host]:[port number]. Using the display number will cause connect failures. *Caveat:* turns out the Mac VNC client is pretty flakey. Some gestures in Eclipse, and running tests, causes the client to disconnect.
+
+I've had better luck with [TigerVNC](https://tigervnc.org). Go to the GitHub release page, then expand Assets. Choose the ".dmg" package. The installer is, shall we say, rudimentary. Open the .dmg and copy the program to your Applications folder. You must start it a couple of times before it actually works.
 
 When you first start the XFCE session, it will prompt you whether you want to start a default config or an empty panel. Choose to start with a default config.
 
