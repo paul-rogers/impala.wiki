@@ -1,4 +1,5 @@
 # Paul's Impala Notes
 
 * [[Developer Setup]]
+* [[Code Notes]]
 
