@@ -91,3 +91,7 @@ Exchanges
 * `DataStreamSender` (`DataSink`) and `DataStreamReceiver` (`ExchangeNode`)
 * Recent shift from Thrift to Kudu RPC
 
+## Code Generation
+
+* `be/src/codegen` - provides LLVM codegen mechanisms
+* `common/function-registry/impala_functions.py` generates the function registry
