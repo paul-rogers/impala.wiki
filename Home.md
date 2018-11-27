@@ -2,4 +2,5 @@
 
 * [[Developer Setup]]
 * [[Code Notes]]
+* [[Metadata]]
 
