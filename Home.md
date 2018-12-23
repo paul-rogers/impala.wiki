@@ -3,5 +3,6 @@
 * [[Developer Setup]]
 * [[Code Notes]]
 * [[Metadata]]
+* [[Planner Join Notation]]
 * [[Planner]]
 
