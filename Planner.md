@@ -45,14 +45,36 @@ Given the scan cardinality, compute the materialized size as the scan cardinalit
 
 From this, create a new list of candidates: pairs of (table ref, materialized size) pairs.
 
-Then, in the second step, sort the candidate list by materialized size: "order candidates by descending materialized size; we want to minimize the memory consumption of the materialized hash tables required for the join sequence".
-
-As an aside, Impala tries to create joins as a chain:
+The next step performs an optimization process. Impala tries to create joins as a chain:
 
 ```
 (((t1 >< t2) >< t3) >< t4)
 ```
 
-The left is the probe side of the join, the right is the build side. The output of one join feeds into the probe side of the next. So, we want to chose a `t2` that minimizes the build side of the first join, then a `t3` that minimizes the build side of the second join, and so on.
+The left is the probe side of the join, the right is the build side. The output of one join feeds into the probe side of the next. We want the largest cardinality on the right (probe) side, the smaller cardinality on the left (build) side. So, we want to chose a `t1` with the maximum scan cardinality, then choose a `t2` that minimizes the cardinality of the inner-most join. We then choose a minimum cardinality `t3` that minimizes the output cardinality of the next join, an so on.
 
-Next, iterate over the sorted tables. For each, attempt to create a join plan by calling `createJoinPlan()`. We want a plan that takes the give table as its left (hence probe) node. (This seems odd given that the sort attempted to minimize *build* size memory...)
+Notice that there are two minimization goals: one is to minimize the build side of a join (the input cardinality of the right-side table), and we want to minimize the output cardinality of the join itself. The code is not clear on how it achieves this multi-objective optimization.
+
+To achieve this, the code sorts the list of `TableRef`s by decreasing order of the materialized size of the scan cardinality. (That is, by decreasing estimated size of the hash table required when using that table on the build side.) As the code says, "order candidates by descending materialized size; we want to minimize the memory consumption of the materialized hash tables required for the join sequence".
+
+Then, iterate over the tables, from largest to smallest materialized size and attempt to create a join plan by calling `createJoinPlan()`. We want a plan that takes the given table as its left (hence probe) node. Since the tables are ordered by materialized size, we'd like the largest one to be on the probe side of a join. For example, if a table returns 1 billion rows, while another table returns 10, we'd rather put the larger table on the probe side.
+
+The `createJoinPlan()` function seeks to "minimize the resulting cardinality at each step in the join chain, which minimizes the total number of hash table lookups." Note that this is a bold assertion. Rather than evaluating a number of different join orders, and choosing the one with the overall minimal cost, it asserts that we can find that minimum one step at a time: by minimizing each step we minimize the total.
+
+Unfortunately, this can result in picking a minimal first join that results in a very poor choice for a later join. If we have three tables of cardinality 10, 100 and 1000, we achieve a minimum via:
+
+```
+(t1000 >< t10) >< t100
+```
+
+But this only works if the `t1000` and `t10` table have a many-to-one (M:1) relationship. If they have a many-to-many (M:M) relationship, or no relationship at all, we produce a cross-join which blows up the output cardinality of the join. That is, in the worst case, output cardinality could be 1000 * 10 = 10,000. Then, assuming a M:1 relationship with t100, the cross product can be reduced back down to 1000 rows, say. The total has table size is 110, but we've processed 10K + 1000 + 100 + 10 = 11,110 rows.
+
+Instead, total cost may be minimized by exploiting the M:1 relationships, which might require:
+
+```
+(t1000 >< t100) >< t10
+```
+
+If we t1000:t100 is M:1 as is `(t1000 >< t100)`:t10, then the cardinality out of the two joins is no larger than 1000 for a total of 2000. The total has table size is the same.
+
+The lesson here is that cardinality by itself is not sufficient, the algorithm just also consider the selectivity of the join which requires knowledge of table relationships.
