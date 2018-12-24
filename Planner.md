@@ -368,7 +368,9 @@ We'll pick `tmp1 >< univ` on `e.uid = u.uid` to produce `tmp2`, leaving one fina
                = 16 * (10K / 10K) = 16
 ```
 
-The expected answer is the average number of students per class, or about 40.## Cardinality for Normal (non-M:1) Case
+The expected answer is the average number of students per class, or about 40.
+
+## Cardinality for Normal (non-M:1) Case
 
 Assume two tables, left (`l`) and right (`r`), with no predicate. We have a Cartesian product:
 
@@ -556,3 +558,35 @@ Using the code's formula:
 ```
 
 Which does not quite work out.
+
+## Compound Keys
+
+The discussion above focused on a single key. Tables often have multiple keys. Impala's primary key detection algorithm uses a heuristic to detect such keys. Consider the simplest case, a simple table of stores and products:
+
+```
+inventory(store_id, product_id, quantity)
+```
+
+Assume every store caries every product. Then, if we have 10 stores and 100 products, we'd have 1000 entries in the table. The compound key `(store_id, product_id)` uniquely identifies each row. Further, `ndv(store_id)` = 10 and `ndv(product_id)` = 100. Thus, the heuristic is:
+
+```
+ndv(key1) * ndv(key2) ≈ |table|
+```
+
+In our case, 10 * 100 = 1000, so the math works.
+
+The detection does not work as well for hierarchies. In the multi-tenant class registration system above, assume that each university has its own student id numbers. So, for the student table:
+
+```
+student(uid, sid, name)
+```
+
+Where `(uid, sid)` is the compound primary key. But, if each university has its own numbering system, the sids won't overlap much. In this case, with 10 universities of 1000 students each:
+
+```
+ndv(uid) = 10
+ndv(sid) = 9000  (some overlap)
+ndv(uid) * ndv(sid) = 90,000 ~= |student| = 10,000
+```
+
+Here, a Impala cannot detect the primary key. Instead, Impala would need an external hint. An RDBMS would define a unique index on these keys, which is a dead giveaway. Perhaps HMS can provide something similar.
