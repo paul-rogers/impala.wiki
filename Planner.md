@@ -296,29 +296,6 @@ Let's assume we invert these. We get the corrected values:
 
 If we assume that this really is a 1:M relationship then `ndv(fk) <= ndv(pk)` and `ndv(fk) / ndv(pk) <= 1`. If we see a ratio significantly above 1, we know that this is not a 1:M relationship and we should use the fallback (cross product) cardinality.
 
-## Cardinality for Normal (non-M:1) Case
-
-Assume two tables, left (`l`) and right (`r`), with predicate `l.a = r.b` Then, cardinality is:
-
-```
-|l >< r| = |l| * |scan(r)| * (ndv(l.a) / |l|) * (ndv(r.b) / |r|)
-```
-
-Reasoning:
-
-* A worst-case join is the cross-product of the two input relations: `scan(l)` and `scan(r)`. Since the left is the probe, and is thus the input of another join, `scan(l)` is `|l|`.
-* Matches only occur in matching rows. The number of matches is the ratio of the target table that matches, which is `ndv(key) / |table|`. Apply this in both directions.
-
-The code does not do this, but rearranging terms:
-
-```
-|l >< r| = |l| * |scan(r)| * (ndv(l.a) / |l|) * (ndv(r.b) / |r|)
-         = |l| / |l| (scan(r) / |r|) * (ndv(l.a) * ndv(r.b))
-         = (scan(r) / |r|) * ndv(l.a) * ndv(r.b)
-```
-
-That is, output cardinality is the ratio of selected vs scanned build rows multiplied by the product of probe and build columns NDVs.
-
 ## Example
 
 Let's try the logic on a real-world example. Suppose we have records for a set of universities, each with a table of students, classes and enrollments.
@@ -391,4 +368,179 @@ We'll pick `tmp1 >< univ` on `e.uid = u.uid` to produce `tmp2`, leaving one fina
                = 16 * (10K / 10K) = 16
 ```
 
-The expected answer is the average number of students per class, or about 40.
+The expected answer is the average number of students per class, or about 40.## Cardinality for Normal (non-M:1) Case
+
+Assume two tables, left (`l`) and right (`r`), with no predicate. We have a Cartesian product:
+
+```
+|l >< r| = |l| * |r|
+```
+
+Suppose we have an equi-join predicate: `l.a = r.b` and that we have the NDV values for both columns.
+
+Lets assume the left is the probe side. How many rows will it match? It will match all the rows with a given value, or |b=x|, which is:
+
+```
+|r.b=x| = |r| / ndv(r.b)
+```
+
+And the total number of output rows, to a first approximation, is:
+
+```
+|join| = |l| * |r| / ndv(r.b)
+```
+
+If all values in r are unique, then `|r| / ndv(r.b)` is one and we match one row. If all values are the same, `|r| / ndv(r.b) = |r|`, so we match all rows (or none).
+
+Next, how many rows will appear on the left (probe) side? It is the output of the previous join, or the scan of the table in that node, thus `|l|`.
+
+How many rows on the right? Impala requires that the right side be a table, so the number is `|scan(r)|`. (Actually, either side can be a table scan, but the reasoning is symmetrical.) If we randomly sample the r table to get scan(r), then we assume we randomly sample r.b as well, reducing the NDV. So, the next approximation is:
+
+```
+|l >< r| = |l| * |r| / ndv(r.b) * (|scan(r)| / |r|)
+         = |l| * |scan(r)| / ndv(r.b)
+```
+
+The above assumes that all rows from l match rows in r. But, if there are more key values in l than r, some can't match, and visa-versa. What is the probability that a row from l will find a match? We can reason it out like this:
+
+* If there are fewer values in l.a than in r.b, we can assume all will match.
+* If there are more values in l.a than in r.b, we can assume we'll match all values in l.a, then discard the extra values that don't match.
+
+So, the probability of a match, `p(match)` from the l perspective is:
+
+```
+p(match for l row) = 1 if ndv(l.a) <= ndv(r.b),
+                     ndv(r.b) / ndv(l.a) otherwise
+                   = min(1, ndv(r.b) / ndv(l.a))
+```
+
+The reasoning is symmetrical. So:
+
+```
+p(match for r row) = 1 if ndv(r.b) <= ndv(l.a).
+                     ndv(l.a) / ndv(r.b) otherwise.
+                   = min(1, ndv(l.a) / ndv(r.b))
+```
+
+Combining the two:
+
+```
+p(match) = ndv(r.b) / ndv(l.a) if ndv(r.b) < ndv(l.a),
+           ndv(l.a) / ndv(r.b) otherwise.
+```
+
+Let's check. If the ndv's are equal, the probability of a match is 1. If either table is empty, the probability is 0. If ndv(l.a) is half that of ndv(l.b) the probability is 0.5 and visa versa. All good.
+
+Putting it all together:
+
+```
+|l >< r| = |l| * |scan(r)| / ndv(r.b) * p(match)
+```
+
+For the case that `ndv(l.a) > ndv(r.b)`:
+
+```
+|l >< r| = |l| * (|scan(r)| / ndv(r.b)) * (ndv(r.b) / ndv(l.a))
+         = |l| * |scan(r)| / ndv(l.a)
+         = (|l| / ndv(l.a)) * |scan(r)|
+```
+
+The code uses the following:
+
+```
+      double lhsAdjNdv = slots.lhsNdv();
+      if (slots.lhsNumRows() > lhsCard) lhsAdjNdv *= lhsCard / slots.lhsNumRows();
+      double rhsAdjNdv = slots.rhsNdv();
+      if (slots.rhsNumRows() > rhsCard) rhsAdjNdv *= rhsCard / slots.rhsNumRows();
+      long joinCard = Math.round((lhsCard / Math.max(1, Math.max(lhsAdjNdv, rhsAdjNdv))) *
+          rhsCard);
+```
+
+Where:
+
+* `lhsCard` is the output cardinality of the l (previous join) table or `|l|`
+* `rhsCard` is the output cardinality of the r (scanned) table or `|scan(r)|`
+* `slots.lhsNdv()` is the NDV of the left key or `ndv(l.a)`
+* `slots.rhsNdv()` is the NDV of the right key or `ndv(r.a)`
+
+Translated to our notation:
+
+```
+adjNdv(l.a) = ndv(l.a) * ( |l| / ndv(l.a) if ndv(l.a) > |l|, 1 otherwise )
+adjNdv(r.b) = ndv(r.b) * ( |r| / ndv(r.b) if ndv(r.b) > |r|, 1 otherwise )
+|join| = |l| * |scan(r)| / max( adjNdv(l.a), adjNdv(r.b) )
+```
+
+for on
+
+```
+|join| = |l| * |scan(r)| / (|l| / ndv(l.a))
+       = |l| / |l| * |scan(r)| / ndv(l.a)
+       = |scan(r)| / ndv(l.a)
+```
+
+Comparing the two results
+
+```
+|l >< r|  = |l| * |scan(r)| * |scan(r)| / |r| / ndv(l.a)
+         != |scan(r)| / ndv(l.a)
+```
+
+The only way we get the code's answer is if we assume `|l| * |scan(r)| / |r| = 1` which seems unlikely.
+
+So, another bug. Let's check.
+
+* `|l| = 1000`
+* `|r| = 100
+* `scan(r) = 50`
+* `ndv(l.a) = 40`
+* `ndv(r.a) = 20`
+
+So:
+
+```
+|l >< r| = |l| * |r| * adjustments
+```
+
+Adjustments:
+
+* The left hand has twice the key values of the right, so we have to discard half of the left rows.
+* Of the l keys with a match in r, it will match, on average, 100/20 = 5 rows.
+* But half of r is filtered out, reducing the available matching rows.
+
+And:
+
+```
+|l >< r| = (|l| / 2) * (|r| / 20 / 2)
+         = 1000 / 2 * 100 * / 20 / 2
+         = 500 * 2.5
+         = 1250
+```
+
+Using the formula derived above:
+
+```
+p(match) = ndv(r.b) / ndv(l.a) if ndv(r.b) < ndv(l.a),
+           ndv(l.a) / ndv(r.b) otherwise
+|l >< r| = |l| * |scan(r)| * (|r| / ndv(r.b)) * p(match)
+         = |l| * |scan(r)| * (|r| / ndv(r.b)) * (ndv(r.b) / ndv(l.a))
+         = |l| * |scan(r)| * |r| / ndv(l.a)
+         = 1000 * 50 * 100 / 40
+         = 1250
+```
+
+Which all works out.
+
+Using the code formula:
+
+```
+adjNdv(l.a) = ndv(l.a) * ( |l| / ndv(l.a) if ndv(l.a) > |l|, 1 otherwise )
+            = 1
+adjNdv(r.b) = ndv(r.b) * ( |r| / ndv(r.b) if ndv(r.b) > |r|, 1 otherwise )
+            = 1
+|join| = |l| * |scan(r)| / max( adjNdv(l.a), adjNdv(r.b) )
+       = 1000 * 50 / max(1, 1)
+       = 50,000
+```
+
+Which does not quite work out.
