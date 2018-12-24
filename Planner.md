@@ -191,6 +191,8 @@ The predicates for the detail scan likewise eliminated some number rows, so we h
 
 That is, we only consider scanned rows. We only worry about the ratio primary keys actually selected as given by `selectivity(m)`. And, we'll only match those keys actually referenced as given by `coverage`.
 
+#### Bug in the Code
+
 If we expand this out we'll get a surprise:
 
 ```
@@ -270,4 +272,78 @@ ndv ratio = 2.0977582147609786
 ndv ratio = 2.0977582147609786
 ```
 
-So, this seems like a real bug. 
+So, this seems like a real bug.
+
+### Real-World Example
+
+Let's try the logic on a real-world example. Suppose we have records for a set of universities, each with a table of students, classes and enrollments.
+
+* univ( *uid*, uname)
+* stud( *sid*, uid, sname), stud.uid --> univ,uid
+* clas( *cid*, uid, cname), class.uid --> univ.uid
+* enrl( *eid*, uid, sid, cid), enrl.uid --> univ.uid, enrl.sid -> stud.sid, enrl.cid --> clas.cid
+
+The *bold* columns are primary keys, ndv( *t.pk* ) = |t|.
+
+We have some stats:
+
+* |univ| = 10
+* |clas| = 1000 (100 classes per university)
+* |stud| = 10K (1K students per university)
+* |enrl| = 40K (40 students per class, 4 classes per student)
+* NDV(uname) = 10 (names are unique)
+* NDV(cname) = 250 (some duplicate class names across universities)
+* NDV(enrl.sid) = 10K (all students take at least one class)
+* NDV(enrl.cid) = 1000 (all classes contain at least one student)
+* NDV(enrl.uid), NDV(clas.uid), NDV(stud.uid) = 10 (all universities have data)
+
+Suppose we express a query:
+
+```
+SELECT cname, sname
+FROM enrl e
+JOIN clas c ON e.eid = c.cid
+JOIN stud s ON e.sid = s.sid
+JOIN univ u ON e.uid = u.uid
+WHERE uname = "State U" AND cname = "CS 101"
+```
+
+Using Impala's logic,
+
+* |scan(univ)| = 1
+* |scan(clas)| = |clas| / NDV(cname) = 1000 / 250 = 4
+
+The largest scan cardinality is scan(enrl) at 40K, so that becomes the probe of the first join.
+
+Because all primary keys are referenced by foreign keys, we can ignore the adjustment factor. So, the join cardinality for join candidates is:
+
+```
+|enrl >< clas| = |enrl| * |scan(cls)| / |clas|
+               = 40K * (4 / 1K) = 160
+|enrl >< stud| = |enrl| * |scan(stud)| / |stud|
+               = 40K * (10K / 10K) = 40K
+|enrl >< univ| = |enrl| * |scan(univ)| / |univ|
+               = 40K * (1 / 10) = 4K 
+```
+
+Given this, we'd pick `enrl >< clas` using predicate `enrl.cid = cls.cid`. The actual output cardinality will be about what is predicted.
+
+Next round. Let's call the result of the above join `tmp1`:
+
+```
+|tmp1 >< stud| = |tmp1| * |scan(stud)| / |stud|
+               = 160 * (10K / 10K) = 160
+|tmp1 >< univ| = |tmp1| * |scan(univ)| / |univ|
+               = 160 * (1 / 10) = 16 
+```
+
+This underestimates the number of enrollments for "CS 101" at "State U" because we don't realize that the name is correlated with the University.
+
+We'll pick `tmp1 >< univ` on `e.uid = u.uid` to produce `tmp2`, leaving one final choice
+
+```
+|tmp2 >< stud| = |tmp2| * |scan(stud)| / |stud|
+               = 16 * (10K / 10K) = 16
+```
+
+The expected answer is the average number of students per class, or about 40.
