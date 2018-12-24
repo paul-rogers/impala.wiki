@@ -8,7 +8,7 @@ Major steps:
 * Distributed plan —> (planner) —> executable fragments
 * Executable fragments —> Thrift
 
-### Optimization in Impala
+## Optimization in Impala
 
 Note that Impala does not use a "logical plan" or optimizer in the classic sense. The focus is on producing an executable plan and is based on the assumption that moving from an AST to a distributed plan is a simple, deterministic process. Impala does not evaluate alternatives: it assumes that there is one correct mapping for all plans.
 
@@ -16,7 +16,7 @@ Work that would be done in an optimizer in other projects is done as plain old c
 
 Instead, the focus in the planner is to set up the details needed in order to generate the Thrift plan: the planner moves to implementation details as soon as possible, rather than working through a logical plan first as is done in other products.
 
-### Optimization via Local Hash Table Size Minimization
+## Optimization via Local Hash Table Size Minimization
 
 The limited optimization that is done occurs in `SingleNodePlanner.createCheapestJoinPlan()` which:
 
@@ -26,7 +26,7 @@ The limited optimization that is done occurs in `SingleNodePlanner.createCheapes
 
 The logic for this is quite convoluted. Here's an attempted explanation.
 
-### TableRef
+## TableRef
 
 The function works with a `TableRef` which are "references to views, base tables (Hdfs, HBase or DataSource tables), and nested collections." Surpisingly, it "Contains the join specification." That is, a `TableRef` is not only a table, it is also a join of that table with another `TableRef`. That is, in the join notation:
 
@@ -36,7 +36,7 @@ t1 >< t2
 
 The `TableRef` encapsulates the `(t1 ><)` portion, with a separate `TableRef`, referenced by the `leftTableRef_` field, representing `t2`. Said another way, a `TableRef`, despite its name, is a join and the right side of a join, with a link to the left side.
 
-### Finding the Cheapest Plan
+## Finding the Cheapest Plan
 
 Input to the `createCheapestJoinPlan()` function is:
 
@@ -55,7 +55,7 @@ From this, create a new list of candidates: pairs of (table ref, materialized si
 
 The next step performs an optimization process. 
 
-### Join Chains
+## Join Chains
 
 Impala tries to create joins as a chain:
 
@@ -65,7 +65,7 @@ Impala tries to create joins as a chain:
 
 The left is the probe side of the join, the right is the build side. The output of one join feeds into the probe side of the next.
 
-### Minimize Hash Table Size
+## Minimize Hash Table Size
 
 We want the largest cardinality on the right (probe) side, the smaller cardinality on the left (build) side. So, we want to chose a `t1` with the maximum scan cardinality, then choose a `t2` that minimizes the cardinality of the inner-most join. We then choose a minimum cardinality `t3` that minimizes the output cardinality of the next join, an so on.
 
@@ -77,7 +77,7 @@ Then, iterate over the tables, from largest to smallest materialized size and at
 
 The `createJoinPlan()` function seeks to "minimize the resulting cardinality at each step in the join chain, which minimizes the total number of hash table lookups." Note that this is a bold assertion. Rather than evaluating a number of different join orders, and choosing the one with the overall minimal cost, it asserts that we can find that minimum one step at a time: by minimizing each step we minimize the total.
 
-### Potential Pitfalls
+## Potential Pitfalls
 
 Unfortunately, this can result in picking a minimal first join that results in a very poor choice for a later join. If we have three tables of cardinality 10, 100 and 1000, we achieve a minimum via:
 
@@ -99,7 +99,7 @@ The lesson here is that cardinality by itself is not sufficient, the algorithm j
 
 Note that, in Impala terminology, a 1:M relationship is called "PK/FK", while M:1 is "FK/PK".
 
-### Minimal-Cardinality Join Selection
+## Minimal-Cardinality Join Selection
 
 To handle this extra consideration, `createJoinPlan()` loops over all tables not yet part of the plan. For each it creates a candidate join between the given probe table and the candidate build table. The join node computes the likely output cardinality using the predicates assigned to the join and a number of heuristics.
 
@@ -112,7 +112,7 @@ There are nuances, such as special handling of outer and semi-joins.
 
 The above relies on a good join cardinality estimate from the join node.
 
-### Join Implementation Selection
+## Join Implementation Selection
 
 The `createJoinPlan()` function calls `createJoinNode()` to create a join. For a normal inner join, the decision is very simple:
 
@@ -124,7 +124,7 @@ Note that there is no special handling for large build-side cardinalities. Perha
 
 Note also that there is no special handling of the O(n^2) problem with a nested loop join for large input cardinalities. Perhaps since Impala is specialized for 1:M relationships ("FK/FK" relations) the issue does not arise in practice.
 
-### Join Cardinality Estimation
+## Join Cardinality Estimation
 
 Join cardinality is estimated in `JoinNode.computeStats()`, and especially in `getJoinCardinality()`, which implements the infamous "FK/PK" heuristics. "The FK/PK detection logic is based on the assumption that most joins are FK/PK. ... In the absence of relevant stats, we assume FK/PK with a join selectivity of 1." As noted above, M:1 is more common name for "FK/PK".
 
@@ -191,7 +191,7 @@ The predicates for the detail scan likewise eliminated some number rows, so we h
 
 That is, we only consider scanned rows. We only worry about the ratio primary keys actually selected as given by `selectivity(m)`. And, we'll only match those keys actually referenced as given by `coverage`.
 
-#### Bug in the Code
+### Bug in the Code
 
 If we expand this out we'll get a surprise:
 
@@ -274,7 +274,52 @@ ndv ratio = 2.0977582147609786
 
 So, this seems like a real bug.
 
-### Real-World Example
+### Enhancement
+
+Once the bug is fixed, we can notice another improvement. For planner test:
+
+```
+ndv ratio = 1.5245451773554224
+ndv ratio = 0.10545630784098954
+ndv ratio = 0.959424038561171
+ndv ratio = 335.3333333333333
+```
+
+Let's assume we invert these. We get the corrected values:
+
+```
+0.67
+10
+1.04
+0.003
+```
+
+If we assume that this really is a 1:M relationship then `ndv(fk) <= ndv(pk)` and `ndv(fk) / ndv(pk) <= 1`. If we see a ratio significantly above 1, we know that this is not a 1:M relationship and we should use the fallback (cross product) cardinality.
+
+## Cardinality for Normal (non-M:1) Case
+
+Assume two tables, left (`l`) and right (`r`), with predicate `l.a = r.b` Then, cardinality is:
+
+```
+|l >< r| = |l| * |scan(r)| * (ndv(l.a) / |l|) * (ndv(r.b) / |r|)
+```
+
+Reasoning:
+
+* A worst-case join is the cross-product of the two input relations: `scan(l)` and `scan(r)`. Since the left is the probe, and is thus the input of another join, `scan(l)` is `|l|`.
+* Matches only occur in matching rows. The number of matches is the ratio of the target table that matches, which is `ndv(key) / |table|`. Apply this in both directions.
+
+The code does not do this, but rearranging terms:
+
+```
+|l >< r| = |l| * |scan(r)| * (ndv(l.a) / |l|) * (ndv(r.b) / |r|)
+         = |l| / |l| (scan(r) / |r|) * (ndv(l.a) * ndv(r.b))
+         = (scan(r) / |r|) * ndv(l.a) * ndv(r.b)
+```
+
+That is, output cardinality is the ratio of selected vs scanned build rows multiplied by the product of probe and build columns NDVs.
+
+## Example
 
 Let's try the logic on a real-world example. Suppose we have records for a set of universities, each with a table of students, classes and enrollments.
 
