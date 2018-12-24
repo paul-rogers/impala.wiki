@@ -213,8 +213,8 @@ The actual formula in the comments (with some annotations) is:
               ----^-----    ----^-----
 cardinality = |child(0)| * (|child(1)| / |R|) * (NDV(R.d) / NDV(L.c))
 
-L = detail
-R = master
+L = detail, L.c = d.fk
+R = master, R.d = m.pk
 ```
 
 Using this, we can check how the code implements the formula:
@@ -260,5 +260,14 @@ Let's think about this. Perhaps this is an attempt to somehow smoothly convert t
 In the limit, when the detail table references just one row in the master table, we get the above. But, this seems not to make common sense: if the detail table joins with only one master table row, then the join cardinality cannot grow any larger than the detail table cardinality!
 
 If we assume that a M:1 (FK/PK) relationship does exist, then each detail row points to exactly one master table row. The cardinality of the join cannot grow beyond that of the detail table, it can only shrink reflecting the subset of master key columns actually selected.
+
+Printing out the `ndvRatio` when running some queries:
+
+```
+ndv ratio = 2.0977582147609786
+ndv ratio = 3.3183831043488135
+ndv ratio = 2.0977582147609786
+ndv ratio = 2.0977582147609786
+```
 
 So, this seems like a real bug. 
