@@ -123,3 +123,138 @@ The `createJoinPlan()` function calls `createJoinNode()` to create a join. For a
 Note that there is no special handling for large build-side cardinalities. Perhaps we assume that distribution will keep memory manageable, or perhaps the joins both spill to disk. This is a topic to investigate later.
 
 Note also that there is no special handling of the O(n^2) problem with a nested loop join for large input cardinalities. Perhaps since Impala is specialized for 1:M relationships ("FK/FK" relations) the issue does not arise in practice.
+
+### Join Cardinality Estimation
+
+Join cardinality is estimated in `JoinNode.computeStats()`, and especially in `getJoinCardinality()`, which implements the infamous "FK/PK" heuristics. "The FK/PK detection logic is based on the assumption that most joins are FK/PK. ... In the absence of relevant stats, we assume FK/PK with a join selectivity of 1." As noted above, M:1 is more common name for "FK/PK".
+
+Note that the assumption might work in general, but is being evaluated where we cannot be certain. The loop earlier simply picked a candidate R table to join with the given L table. We don't know if the candidate has any relationship with the L table. So, if we assume one, we may grossly underestimate join cardinality.
+
+Better would be to assume a M:1 relationship exists only between tables where the user has explicitly expressed a join in the query.
+
+Earlier logic ensured that the larger table is on the probe (left) side. So, the code assumes that the L is the detail table with the foreign key (FK), while the smaller build-side table is the master table with the primary key (PK). That is L:R is M:1, joined on `L.<FK> = R.<PK>`.
+
+Next, let's translate the code's naming to the more traditional (and descriptive, if somewhat offensive) RDBMS naming:
+
+* *master table:* the 1 side fo the M:1 relationship, has a unique primary key (PK) typically enforced via a unique index. Referred to as the R (build) table in Impala.
+* *detail table:* the M side of the M:1 relationship, has a non-unique foreign key (FK) that points to one entry in the master table. Referred to as the L (probe) table in Impala.
+
+To paraphrase the comment, cardinality estimation is:
+
+```
+cardinality = |scan(d)| * (|scan(m)| / |m|) * (NDV(m.pk) / NDV(d.fk))
+```
+
+Where:
+
+* `|scan(d)|` is the cardinality of the detail scan after applying any predicates to the table cardinality.
+* `|scan(m)|` is the same for the master scan.
+* `|m|` is the cardinality of the master table itself.
+* `NDV(m.pk)` is the NDV of the presumed primary key column in the master (right, build, smaller) table.
+* `NDV(d.fk)` is the NDV of the presumed foreign key column in the detail (left, probe, larger) table.
+
+Let's tear this apart.
+
+In RDBMS, a Primary Key is a unique column (or, more typically, set of columns) that are generally indexed via a unique index, ensuring uniqueness. Since keys are unique:
+
+``
+NDV(m.pk) = |m|
+```
+
+Then since there is a M:1 relationship between the detail (d) and master (m) tables:
+
+```
+NDV(d.fk) <= |m| << |d|
+```
+
+We can also determine the selectivity of the predicates on the master table:
+
+```
+selectivity(m) = |scan(m)| / |m|
+```
+
+The result varies from 0 (no rows match the predicates) to 1 (all rows match).
+
+There is some built-in selectivity: perhaps not all the primary keys are actually referenced. In fact, we can figure out how many actually are used:
+
+```
+coverage = NDV(d.fk) / NDV(m.pk)
+```
+
+If all primary keys appear in the detail table, coverage is 1. If none appear (the detail table is empty), then coverage is 0.
+
+The predicates for the detail scan likewise eliminated some number rows, so we have `|scan(d)|` rows to consider. How many of them will match the join? If we assume every detail row matches some master row, and we retained `selectivity(m)` rows, then the number of remaining detail rows after the join should be:
+
+```
+|join| = |scan(d)| * selectivity(m) * coverage
+```
+
+That is, we only consider scanned rows. We only worry about the ratio primary keys actually selected as given by `selectivity(m)`. And, we'll only match those keys actually referenced as given by `coverage`.
+
+If we expand this out we'll get a surprise:
+
+```
+|join| = |scan(d)| * selectivity(m) * coverage
+|join| = |scan(d)| * (|scan(m)| / |m|) * (NDV(d.fk) / NDV(m.pk))
+```
+
+Compare this to the formula in the code:
+
+```
+cardinality = |scan(d)| * (|scan(m)| / |m|) * (NDV(m.pk) / NDV(d.fk))
+```
+
+If the formula explained in the comments is the one actually implemented, it contains a severe error: the cardinality will explode up wards the smaller the coverage because the formula in the code has the coverage inverted.
+
+The actual formula in the comments (with some annotations) is:
+
+```
+              |scan(L)|     |scan(R)|
+              ----^-----    ----^-----
+cardinality = |child(0)| * (|child(1)| / |R|) * (NDV(R.d) / NDV(L.c))
+
+L = detail
+R = master
+```
+
+Using this, we can check how the code implements the formula:
+
+```
+      ndvRatio = slots.rhsNdv() / slots.lhsNdv();
+      double rhsSelectivity = rhsCard / slots.rhsNumRows();
+      long joinCard = (long) Math.ceil(lhsCard * rhsSelectivity * ndvRatio);
+```
+
+Indeed, the code is wrong. Let's see how. Let's assume that our detail table has 10K rows, our master table 100 rows, and that only 25 of the master records are referenced. Let's assume the scans remove no rows. Using the formula derived above:
+
+```
+|join| = |scan(d)| * (|scan(m)| / |m|) * (NDV(d.fk) / NDV(m.pk))
+       = |d| * (|m| / |m|) * (NDV(d.fk) / NDV(m.pk))
+       = 10,000 * 1 * (25 / 100)
+       = 10,000 / 4
+       = 2,500
+```
+
+Using the formula from the code:
+
+```
+L = d
+R = m
+cardinality = |child(0)| * (|child(1)| / |R|) * (NDV(R.d) / NDV(L.c))
+            = |scan(L)| * (|scan(R)| / |R|) * (NDV(R.d) / NDV(L.c))
+            = |scan(d)| * (|scan(m)| / |m|) * (NDV(m.pk) / NDV(d.fk))
+            = |d| * (|m| / |m|) * (NDV(m.pk) / NDV(d.fk)) 
+            = 10,000 * 1 * (100 / 25)
+            = 10,000 * 4
+            = 40,000
+```
+
+As a result, the fewer of the primary keys are referenced, the more we expect the input rows to be replicated.
+
+Perhaps this is an attempt to somehow smoothly convert to the standard Cartesian product result:
+
+```
+|join| = |t1| * |t2|
+```
+
+In the limit, when the detail table references just one row in the master table, we get the above. But, this seems not to make common sense: if the detail table joins with only one master table row, then the join cardinality cannot grow any larger than the detail table cardinality!
