@@ -2,7 +2,7 @@
 
 Major steps:
 
-* Query text —> (parser( —> AST
+* Query text —> (parser) —> AST
 * AST —> (single node planner) —> single node plan
 * Single node plan —> (distributed planner) —> distributed plan
 * Distributed plan —> (planner) —> executable fragments
@@ -93,7 +93,7 @@ Instead, total cost may be minimized by exploiting the M:1 relationships, which 
 (t1000 >< t100) >< t10
 ```
 
-If we t1000:t100 is M:1 as is `(t1000 >< t100)`:t10, then the cardinality out of the two joins is no larger than 1000 for a total of 2000. The total has table size is the same.
+If we  believe that `t1000:t100` is M:1 as is `(t1000 >< t100):t10`, then the cardinality out of the two joins is no larger than 1000 for a total of 2000. The total has table size is the same.
 
 The lesson here is that cardinality by itself is not sufficient, the algorithm just also consider the selectivity of the join which requires knowledge of table relationships.
 
