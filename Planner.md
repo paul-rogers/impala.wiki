@@ -392,13 +392,12 @@ And the total number of output rows, to a first approximation, is:
 
 If all values in r are unique, then `|r| / ndv(r.b)` is one and we match one row. If all values are the same, `|r| / ndv(r.b) = |r|`, so we match all rows (or none).
 
-Next, how many rows will appear on the left (probe) side? It is the output of the previous join, or the scan of the table in that node, thus `|l|`.
+Next, how many rows will appear on the left (probe) side? It is the output of the previous join, or the scan of the table in that node, thus `scan(l)`.
 
 How many rows on the right? Impala requires that the right side be a table, so the number is `|scan(r)|`. (Actually, either side can be a table scan, but the reasoning is symmetrical.) If we randomly sample the r table to get scan(r), then we assume we randomly sample r.b as well, reducing the NDV. So, the next approximation is:
 
 ```
-|l >< r| = |l| * |r| / ndv(r.b) * (|scan(r)| / |r|)
-         = |l| * |scan(r)| / ndv(r.b)
+|l >< r| = |scan(l)| * |scan(r)| / ndv(r.b)
 ```
 
 The above assumes that all rows from l match rows in r. But, if there are more key values in l than r, some can't match, and visa-versa. What is the probability that a row from l will find a match? We can reason it out like this:
@@ -434,16 +433,18 @@ Let's check. If the ndv's are equal, the probability of a match is 1. If either 
 Putting it all together:
 
 ```
-|l >< r| = |l| * |scan(r)| / ndv(r.b) * p(match)
+|l >< r| = |scan(l)| * |scan(r)| / ndv(r.b) * p(match)
 ```
 
 For the case that `ndv(l.a) > ndv(r.b)`:
 
 ```
-|l >< r| = |l| * (|scan(r)| / ndv(r.b)) * (ndv(r.b) / ndv(l.a))
-         = |l| * |scan(r)| / ndv(l.a)
-         = (|l| / ndv(l.a)) * |scan(r)|
+|l >< r| = |scan(l)| * (|scan(r)| / ndv(r.b)) * (ndv(r.b) / ndv(l.a))
+         = |scan(l)| * |scan(r)| / ndv(l.a)
+         = (|scan(l)| / ndv(l.a)) * |scan(r)|
 ```
+
+Think if this as the inverse of the above: every row in r matches the set of rows in l with the same key value.
 
 The code uses the following:
 
@@ -461,37 +462,49 @@ Where:
 * `lhsCard` is the output cardinality of the l (previous join) table or `|l|`
 * `rhsCard` is the output cardinality of the r (scanned) table or `|scan(r)|`
 * `slots.lhsNdv()` is the NDV of the left key or `ndv(l.a)`
+* `slots.lnsNumRows()` is the cardinality of the LHS table, or `|l|`
 * `slots.rhsNdv()` is the NDV of the right key or `ndv(r.a)`
+* `slots.rnsNumRows()` is the cardinality of the LHS table, or `|r|`
 
 Translated to our notation:
 
 ```
-adjNdv(l.a) = ndv(l.a) * ( |l| / ndv(l.a) if ndv(l.a) > |l|, 1 otherwise )
-adjNdv(r.b) = ndv(r.b) * ( |r| / ndv(r.b) if ndv(r.b) > |r|, 1 otherwise )
-|join| = |l| * |scan(r)| / max( adjNdv(l.a), adjNdv(r.b) )
+adjNdv(l.a) = ndv(l.a) * ( |scan(l)| / |l| if |l| > |scan(l)|, 1 otherwise )
+adjNdv(r.b) = ndv(r.b) * ( |scan(r)| / |r| if |r| > |scan(r)|, 1 otherwise )
+|join| = |scan(l)| * |scan(r)| / max( adjNdv(l.a), adjNdv(r.b) )
 ```
 
-for on
+Since `|scan(x)| <= |x|` we can reduce the above to:
 
 ```
-|join| = |l| * |scan(r)| / (|l| / ndv(l.a))
-       = |l| / |l| * |scan(r)| / ndv(l.a)
-       = |scan(r)| / ndv(l.a)
+adjNdv(l.a) = ndv(l.a) * |scan(l)| / |l|
+adjNdv(r.b) = ndv(r.b) * |scan(r)| / |r|
+|join| = |scan(l)| * |scan(r)| / max( adjNdv(l.a), adjNdv(r.b) )
+```
+
+For one case:
+
+```
+|join| = |scan(l)| * |scan(r)| / adjNdv(l.a)
+       = |scan(l)| * |scan(r)| / (ndv(l.a) * |scan(l)| / |l|)
+       = |scan(l)| * |scan(r)| * |l| / (ndv(l.a) * |scan(l)|)
+       = |scan(l)| * |scan(r)| * (|l| / |scan(l)|) / ndv(l.a)
 ```
 
 Comparing the two results
 
 ```
-|l >< r|  = |l| * |scan(r)| * |scan(r)| / |r| / ndv(l.a)
-         != |scan(r)| / ndv(l.a)
+|l >< r|  = |scan(l)| * |scan(r)| / ndv(l.a)
+         != |scan(l)| * |scan(r)| * (|l| / |scan(l)|) / ndv(l.a)
 ```
 
-The only way we get the code's answer is if we assume `|l| * |scan(r)| / |r| = 1` which seems unlikely.
+The only way we get the code's answer is if we assume `|l| / |scan(r)| = 1` which seems unlikely. That is, the code applies an unnecessary multiplication factor that increases as the ratio of scanned rows decreases.
 
 So, another bug. Let's check.
 
-* `|l| = 1000`
-* `|r| = 100
+* `|l| = 10000`
+* `|r| = 100`
+* `scan(l) = 3000`
 * `scan(r) = 50`
 * `ndv(l.a) = 40`
 * `ndv(r.a) = 20`
@@ -504,6 +517,7 @@ So:
 
 Adjustments:
 
+* The left side scan returns only 30% of the total rows. 
 * The left hand has twice the key values of the right, so we have to discard half of the left rows.
 * Of the l keys with a match in r, it will match, on average, 100/20 = 5 rows.
 * But half of r is filtered out, reducing the available matching rows.
@@ -512,9 +526,9 @@ And:
 
 ```
 |l >< r| = (|l| / 2) * (|r| / 20 / 2)
-         = 1000 / 2 * 100 * / 20 / 2
-         = 500 * 2.5
-         = 1250
+         = 10000 * 30% / 2 * 100 * / 20 / 2
+         = 1500 * 2.5
+         = 3750
 ```
 
 Using the formula derived above:
@@ -522,25 +536,23 @@ Using the formula derived above:
 ```
 p(match) = ndv(r.b) / ndv(l.a) if ndv(r.b) < ndv(l.a),
            ndv(l.a) / ndv(r.b) otherwise
-|l >< r| = |l| * |scan(r)| * (|r| / ndv(r.b)) * p(match)
-         = |l| * |scan(r)| * (|r| / ndv(r.b)) * (ndv(r.b) / ndv(l.a))
-         = |l| * |scan(r)| * |r| / ndv(l.a)
-         = 1000 * 50 * 100 / 40
-         = 1250
+|l >< r| = |scan(l)| * |scan(r)| * (|r| / ndv(r.b)) * p(match)
+         = |scan(l)| * |scan(r)| * (|r| / ndv(r.b)) * (ndv(r.b) / ndv(l.a))
+         = |scan(l)| * |scan(r)| * |r| / ndv(l.a)
+         = 3000 * 50 * 100 / 40
+         = 3750
 ```
 
 Which all works out.
 
-Using the code formula:
+Using the code's formula:
 
 ```
-adjNdv(l.a) = ndv(l.a) * ( |l| / ndv(l.a) if ndv(l.a) > |l|, 1 otherwise )
-            = 1
-adjNdv(r.b) = ndv(r.b) * ( |r| / ndv(r.b) if ndv(r.b) > |r|, 1 otherwise )
-            = 1
-|join| = |l| * |scan(r)| / max( adjNdv(l.a), adjNdv(r.b) )
-       = 1000 * 50 / max(1, 1)
-       = 50,000
+|l >< r| = |scan(l)| * |scan(r)| * (|l| / |scan(l)|) / ndv(l.a)
+         = (|scan(l)| / |scan(l)|) * |scan(r)| * |l| / ndv(l.a)
+         = |scan(r)| * |l| / ndv(l.a)
+         = 50 * 10,000 / 50
+         = 10,000
 ```
 
 Which does not quite work out.
