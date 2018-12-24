@@ -278,24 +278,24 @@ So, this seems like a real bug.
 
 Let's try the logic on a real-world example. Suppose we have records for a set of universities, each with a table of students, classes and enrollments.
 
-* univ( *uid*, uname)
-* stud( *sid*, uid, sname), stud.uid --> univ,uid
-* clas( *cid*, uid, cname), class.uid --> univ.uid
-* enrl( *eid*, uid, sid, cid), enrl.uid --> univ.uid, enrl.sid -> stud.sid, enrl.cid --> clas.cid
+* univ( _uid_, uname)
+* stud( _sid_, uid, sname), stud.uid --> univ,uid
+* clas( _cid_, uid, cname), class.uid --> univ.uid
+* enrl( _eid_, uid, sid, cid), enrl.uid --> univ.uid, enrl.sid -> stud.sid, enrl.cid --> clas.cid
 
-The *bold* columns are primary keys, ndv( *t.pk* ) = |t|.
+The _bold_ columns are primary keys, ndv( _t.pk_ ) = |t|.
 
 We have some stats:
 
-* |univ| = 10
-* |clas| = 1000 (100 classes per university)
-* |stud| = 10K (1K students per university)
-* |enrl| = 40K (40 students per class, 4 classes per student)
-* NDV(uname) = 10 (names are unique)
-* NDV(cname) = 250 (some duplicate class names across universities)
-* NDV(enrl.sid) = 10K (all students take at least one class)
-* NDV(enrl.cid) = 1000 (all classes contain at least one student)
-* NDV(enrl.uid), NDV(clas.uid), NDV(stud.uid) = 10 (all universities have data)
+* `|univ| = 10`
+* `|clas| = 1000` (100 classes per university)
+* `|stud| = 10K` (1K students per university)
+* `|enrl| = 40K` (40 students per class, 4 classes per student)
+* `NDV(uname) = 10` (names are unique)
+* `NDV(cname) = 250` (some duplicate class names across universities)
+* `NDV(enrl.sid) = 10K` (all students take at least one class)
+* `NDV(enrl.cid) = 1000` (all classes contain at least one student)
+* `NDV(enrl.uid), NDV(clas.uid), NDV(stud.uid) = 10` (all universities have data)
 
 Suppose we express a query:
 
@@ -310,8 +310,8 @@ WHERE uname = "State U" AND cname = "CS 101"
 
 Using Impala's logic,
 
-* |scan(univ)| = 1
-* |scan(clas)| = |clas| / NDV(cname) = 1000 / 250 = 4
+* `|scan(univ)| = 1`
+* `|scan(clas)| = |clas| / NDV(cname) = 1000 / 250 = 4`
 
 The largest scan cardinality is scan(enrl) at 40K, so that becomes the probe of the first join.
 
