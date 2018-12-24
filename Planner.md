@@ -157,7 +157,7 @@ Let's tear this apart.
 
 In RDBMS, a Primary Key is a unique column (or, more typically, set of columns) that are generally indexed via a unique index, ensuring uniqueness. Since keys are unique:
 
-``
+```
 NDV(m.pk) = |m|
 ```
 
