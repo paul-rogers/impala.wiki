@@ -251,10 +251,14 @@ cardinality = |child(0)| * (|child(1)| / |R|) * (NDV(R.d) / NDV(L.c))
 
 As a result, the fewer of the primary keys are referenced, the more we expect the input rows to be replicated.
 
-Perhaps this is an attempt to somehow smoothly convert to the standard Cartesian product result:
+Let's think about this. Perhaps this is an attempt to somehow smoothly convert to the standard Cartesian product result:
 
 ```
 |join| = |t1| * |t2|
 ```
 
 In the limit, when the detail table references just one row in the master table, we get the above. But, this seems not to make common sense: if the detail table joins with only one master table row, then the join cardinality cannot grow any larger than the detail table cardinality!
+
+If we assume that a M:1 (FK/PK) relationship does exist, then each detail row points to exactly one master table row. The cardinality of the join cannot grow beyond that of the detail table, it can only shrink reflecting the subset of master key columns actually selected.
+
+So, this seems like a real bug. 
