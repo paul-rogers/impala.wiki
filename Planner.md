@@ -126,89 +126,98 @@ Note also that there is no special handling of the O(n^2) problem with a nested 
 
 ## Join Cardinality Estimation
 
-Join cardinality is estimated in `JoinNode.computeStats()`, and especially in `getJoinCardinality()`, which implements the infamous "FK/PK" heuristics. "The FK/PK detection logic is based on the assumption that most joins are FK/PK. ... In the absence of relevant stats, we assume FK/PK with a join selectivity of 1." As noted above, M:1 is more common name for "FK/PK".
+Join cardinality is estimated in {{JoinNode.computeStats()}}, and especially in {{getJoinCardinality()}}, which implements the infamous "FK/PK" heuristics. "The FK/PK detection logic is based on the assumption that most joins are FK/PK. ... In the absence of relevant stats, we assume FK/PK with a join selectivity of 1." As noted above, M:1 is more common name for "FK/PK".
 
-Note that the assumption might work in general, but is being evaluated where we cannot be certain. The loop earlier simply picked a candidate R table to join with the given L table. We don't know if the candidate has any relationship with the L table. So, if we assume one, we may grossly underestimate join cardinality.
-
-Better would be to assume a M:1 relationship exists only between tables where the user has explicitly expressed a join in the query.
-
-Earlier logic ensured that the larger table is on the probe (left) side. So, the code assumes that the L is the detail table with the foreign key (FK), while the smaller build-side table is the master table with the primary key (PK). That is L:R is M:1, joined on `L.<FK> = R.<PK>`.
+Earlier logic ensured that the larger table is on the probe (left) side. So, the code assumes that the L is the detail table with the foreign key (FK), while the smaller build-side table is the master table with the primary key (PK). That is L:R is M:1, joined on {{L.<FK> = R.<PK>}}.
 
 Next, let's translate the code's naming to the more traditional (and descriptive, if somewhat offensive) RDBMS naming:
 
-* *master table:* the 1 side fo the M:1 relationship, has a unique primary key (PK) typically enforced via a unique index. Referred to as the R (build) table in Impala.
-* *detail table:* the M side of the M:1 relationship, has a non-unique foreign key (FK) that points to one entry in the master table. Referred to as the L (probe) table in Impala.
+* *master table:* the 1 side fo the M:1 relationship, has a unique primary key (PK) typically enforced via a unique index. Referred to as the R (build) table in Impala. We will use the symbol {{m}} for the master table, and {{m.pk}} for the (presumed) primary key column.
+* *detail table:* the M side of the M:1 relationship, has a non-unique foreign key (FK) that points to one entry in the master table. Referred to as the L (probe) table in Impala. We will use the symbol {{d}} for the detail table, and {{d.fk}} for the (presumed) foreign key column.
 
-To paraphrase the comment, cardinality estimation is:
+And, we need some notation:
 
-```
-cardinality = |scan(d)| * (|scan(m)| / |m|) * (NDV(m.pk) / NDV(d.fk))
-```
+* `|x|` is the cardinality of relation (table) `x`. The relation can be a base table or the output of a prior join.
+* `|scan\(x)|` is the cardinality out of an Impala scan node after applying filter predicates.
+* `ndv\(x)` is the NDV of column `x`.
 
-Where:
-
-* `|scan(d)|` is the cardinality of the detail scan after applying any predicates to the table cardinality.
-* `|scan(m)|` is the same for the master scan.
-* `|m|` is the cardinality of the master table itself.
-* `NDV(m.pk)` is the NDV of the presumed primary key column in the master (right, build, smaller) table.
-* `NDV(d.fk)` is the NDV of the presumed foreign key column in the detail (left, probe, larger) table.
-
-Let's tear this apart.
-
-In RDBMS, a Primary Key is a unique column (or, more typically, set of columns) that are generally indexed via a unique index, ensuring uniqueness. Since keys are unique:
+In an RDBMS, a Primary Key is a unique column (or, more typically, set of columns) that are generally indexed via a unique index, ensuring uniqueness. Since keys are unique:
 
 ```
-NDV(m.pk) = |m|
+ndv(m.pk) = |m|
 ```
 
 Then since there is a M:1 relationship between the detail (d) and master (m) tables:
 
 ```
-NDV(d.fk) <= |m| << |d|
+ndv(d.fk) <= |m| << |d|
 ```
 
-We can also determine the selectivity of the predicates on the master table:
+If we read all rows from both tables, and all primary keys appear as foreign keys, the the join cardinality is simply:
 
 ```
-selectivity(m) = |scan(m)| / |m|
+|d >< m| = |d|
 ```
 
-The result varies from 0 (no rows match the predicates) to 1 (all rows match).
-
-There is some built-in selectivity: perhaps not all the primary keys are actually referenced. In fact, we can figure out how many actually are used:
+If we filter out some detail rows, then cardinality is:
 
 ```
-coverage = NDV(d.fk) / NDV(m.pk)
+|d >< m| = |scan(d)|
 ```
 
-If all primary keys appear in the detail table, coverage is 1. If none appear (the detail table is empty), then coverage is 0.
-
-The predicates for the detail scan likewise eliminated some number rows, so we have `|scan(d)|` rows to consider. How many of them will match the join? If we assume every detail row matches some master row, and we retained `selectivity(m)` rows, then the number of remaining detail rows after the join should be:
+If we filter out rows in the master table, and we assume uniform distribution of foreign keys, then the probability of any foreign key finding a primary key match is:
 
 ```
-|join| = |scan(d)| * selectivity(m) * coverage
+p(pk) = |scan(m)| / |m|
 ```
 
-That is, we only consider scanned rows. We only worry about the ratio primary keys actually selected as given by `selectivity(m)`. And, we'll only match those keys actually referenced as given by `coverage`.
+The result varies is a probabilty of a given pk presenting to the join that runs from 0 (no rows match the predicates) to 1 (all rows present).
 
-### Bug in the Code
-
-If we expand this out we'll get a surprise:
+The revised join cardinality is:
 
 ```
-|join| = |scan(d)| * selectivity(m) * coverage
-|join| = |scan(d)| * (|scan(m)| / |m|) * (NDV(d.fk) / NDV(m.pk))
+|d >< m| = |scan(d)| * p(pk)
+           |scan(d)| * |scan(m)| / |m|
 ```
 
-Compare this to the formula in the code:
+There is some built-in selectivity: perhaps not all the primary keys are actually referenced. In fact, we can figure out how many actually are used. Lets assume that not all primary keys appear as foreign keys in the detail table. Then, the probability of a match is:
 
 ```
-cardinality = |scan(d)| * (|scan(m)| / |m|) * (NDV(m.pk) / NDV(d.fk))
+p(match) = ndv(d.fk) / ndv(m.pk)
 ```
 
-If the formula explained in the comments is the one actually implemented, it contains a severe error: the cardinality will explode up wards the smaller the coverage because the formula in the code has the coverage inverted.
+If all primary keys appear in the detail table, the probability of a match is 1. If none appear (the detail table is empty), then the probability is 0.
 
-The actual formula in the comments (with some annotations) is:
+On the other if more foreign keys exist than primary keys, then some of the foreign keys won't find a match on an inner join, so:
+
+```
+p(match) = ndv(m.pk) / ndv(d.fk)
+```
+
+If all primary keys appear in the detail table, the probability of a match is 1. If there are twice as many foreign keys as primary keys, the probability of a match is 50%.
+
+Combining the two cases:
+
+```
+p(match) = ndv(d.fk) / ndv(m.pk) if ndv(d.fk) < ndv(m.pk),
+           ndv(m.pk) / ndv(d.fk) otherwise.
+```
+
+Adding this to the join cardinality estimate for the normal case of fewer FK's than PK's we get:
+
+```
+|d >< m| = |scan(d)| * p(pk) * p(match)
+         = |scan(d)| * |scan(m)| / |m| * ndv(d.fk) / ndv(m.pk)
+```
+
+On the other hand, if we assume more foreign keys than primary keys, we get:
+
+```
+|d >< m| = |scan(d)| * p(pk) * p(match)
+         = |scan(d)| * |scan(m)| / |m| * ndv(m.pk) / ndv(d.fk)
+```
+
+The actual formula in the code comment (with some annotations) is:
 
 ```
               |scan(L)|     |scan(R)|
@@ -227,52 +236,7 @@ Using this, we can check how the code implements the formula:
       long joinCard = (long) Math.ceil(lhsCard * rhsSelectivity * ndvRatio);
 ```
 
-Indeed, the code is wrong. Let's see how. Let's assume that our detail table has 10K rows, our master table 100 rows, and that only 25 of the master records are referenced. Let's assume the scans remove no rows. Using the formula derived above:
-
-```
-|join| = |scan(d)| * (|scan(m)| / |m|) * (NDV(d.fk) / NDV(m.pk))
-       = |d| * (|m| / |m|) * (NDV(d.fk) / NDV(m.pk))
-       = 10,000 * 1 * (25 / 100)
-       = 10,000 / 4
-       = 2,500
-```
-
-Using the formula from the code:
-
-```
-L = d
-R = m
-cardinality = |child(0)| * (|child(1)| / |R|) * (NDV(R.d) / NDV(L.c))
-            = |scan(L)| * (|scan(R)| / |R|) * (NDV(R.d) / NDV(L.c))
-            = |scan(d)| * (|scan(m)| / |m|) * (NDV(m.pk) / NDV(d.fk))
-            = |d| * (|m| / |m|) * (NDV(m.pk) / NDV(d.fk)) 
-            = 10,000 * 1 * (100 / 25)
-            = 10,000 * 4
-            = 40,000
-```
-
-As a result, the fewer of the primary keys are referenced, the more we expect the input rows to be replicated.
-
-Let's think about this. Perhaps this is an attempt to somehow smoothly convert to the standard Cartesian product result:
-
-```
-|join| = |t1| * |t2|
-```
-
-In the limit, when the detail table references just one row in the master table, we get the above. But, this seems not to make common sense: if the detail table joins with only one master table row, then the join cardinality cannot grow any larger than the detail table cardinality!
-
-If we assume that a M:1 (FK/PK) relationship does exist, then each detail row points to exactly one master table row. The cardinality of the join cannot grow beyond that of the detail table, it can only shrink reflecting the subset of master key columns actually selected.
-
-Printing out the `ndvRatio` when running some queries:
-
-```
-ndv ratio = 2.0977582147609786
-ndv ratio = 3.3183831043488135
-ndv ratio = 2.0977582147609786
-ndv ratio = 2.0977582147609786
-```
-
-So, this seems like a real bug.
+[IMPALA-8014](https://issues.apache.org/jira/browse/IMPALA-8014) describes the fact that the formula has a bug.
 
 ### Enhancement
 
@@ -643,5 +607,4 @@ Now, let's recall the formula used in the 1:M ("PK/FK") case:
 They are identical.
 
 If we compare the full formula, the considers scan cardinalities:
-
 
