@@ -334,7 +334,11 @@ We'll pick `tmp1 >< univ` on `e.uid = u.uid` to produce `tmp2`, leaving one fina
 
 The expected answer is the average number of students per class, or about 40.
 
-## Cardinality for Normal (non-M:1) Case
+## Cardinality for Generic (non-M:1) Case
+
+The other way that Impala estimates cardinality is for the "Generic" case where Impala does not believe a M:1 ("FK/PK") relationship exists. If we don't believe that a M:1 relationship exists, we then must assume that an M:N (many-to-many) relationship exists. An M:N relationship means that, for some given key, multiple rows in each table match that key.
+
+Let's work out the cardinality of the join.
 
 Assume two tables, left (`l`) and right (`r`), with no predicate. We have a Cartesian product:
 
@@ -342,34 +346,40 @@ Assume two tables, left (`l`) and right (`r`), with no predicate. We have a Cart
 |l >< r| = |l| * |r|
 ```
 
-Suppose we have an equi-join predicate: `l.a = r.b` and that we have the NDV values for both columns.
+Suppose we have an equi-join predicate: `l.a = r.b` and that we have the NDV values for both key columns.
 
-Lets assume the left is the probe side. How many rows will it match? It will match all the rows with a given value, or |b=x|, which is:
+Lets assume the left is the probe side. How many rows will it match? It will match a group of rows with a given value, or `|r.b=x|`, which is:
 
 ```
-|r.b=x| = |r| / ndv(r.b)
+|r 𝜎 r.b=x| = |r| / ndv(r.b)
 ```
 
 And the total number of output rows, to a first approximation, is:
 
 ```
-|join| = |l| * |r| / ndv(r.b)
+|l >< r| = |l| * |r 𝜎 r.b=x|
+         = |l| * |r| / ndv(r.b)
 ```
 
 If all values in r are unique, then `|r| / ndv(r.b)` is one and we match one row. If all values are the same, `|r| / ndv(r.b) = |r|`, so we match all rows (or none).
 
 Next, how many rows will appear on the left (probe) side? It is the output of the previous join, or the scan of the table in that node, thus `scan(l)`.
 
-How many rows on the right? Impala requires that the right side be a table, so the number is `|scan(r)|`. (Actually, either side can be a table scan, but the reasoning is symmetrical.) If we randomly sample the r table to get scan(r), then we assume we randomly sample r.b as well, reducing the NDV. So, the next approximation is:
+How many rows on the right? Impala requires that the right side be a table, so the number is `|scan(r)|`. (Actually, either side can be a table scan, but the reasoning is symmetrical.) If we randomly sample the r table to get scan(r), then we assume we randomly sample r.b as well, reducing the number of members in each group on the right. So, the next approximation is:
 
 ```
 |l >< r| = |scan(l)| * |scan(r)| / ndv(r.b)
 ```
 
-The above assumes that all rows from l match rows in r. But, if there are more key values in l than r, some can't match, and visa-versa. What is the probability that a row from l will find a match? We can reason it out like this:
+Note that we still divide the right cardinality by `ndv(r.b)`. The idea is that any predicates on r, unless they are on a key, are not correlated with the key value. The predicate uniformly reduces the total number of rows, but not the number of groups. Instead, random sampling reduces the *size* of the group of rows that match some key.
 
-* If there are fewer values in l.a than in r.b, we can assume all will match.
-* If there are more values in l.a than in r.b, we can assume we'll match all values in l.a, then discard the extra values that don't match.
+If selection is aggressive enough, it may reduce the number of rows below the number of keys. Then, the formula becomes a probability that any given key appears in the right hand table.
+
+Let's go to the next step. The above assumes that all keys from l match keys in r. But, if there are more key values in l than r, some can't match, and visa-versa. What is the probability that a row from l will find a match? We can reason it out like this:
+
+* If there are the same number of values in both tables, we can assume all keys in the one table find matches in the other.
+* If there are fewer values in l.a than in r.b, we can assume we'll match all values in l.a, but discard the extra values in r.b that don't match.
+* If there are more values in l.a than in r.b, we can assume we'll match all values in r.b, then discard the extra values in l.a that don't match.
 
 So, the probability of a match, `p(match)` from the l perspective is:
 
@@ -391,7 +401,8 @@ Combining the two:
 
 ```
 p(match) = ndv(r.b) / ndv(l.a) if ndv(r.b) < ndv(l.a),
-           ndv(l.a) / ndv(r.b) otherwise.
+           ndv(l.a) / ndv(r.b) otherwise
+         = min( ndv(r.b) / ndv(l.a), ndv(l.a) / ndv(r.b) )
 ```
 
 Let's check. If the ndv's are equal, the probability of a match is 1. If either table is empty, the probability is 0. If ndv(l.a) is half that of ndv(l.b) the probability is 0.5 and visa versa. All good.
@@ -407,66 +418,11 @@ For the case that `ndv(l.a) > ndv(r.b)`:
 ```
 |l >< r| = |scan(l)| * (|scan(r)| / ndv(r.b)) * (ndv(r.b) / ndv(l.a))
          = |scan(l)| * |scan(r)| / ndv(l.a)
-         = (|scan(l)| / ndv(l.a)) * |scan(r)|
 ```
 
 Think if this as the inverse of the above: every row in r matches the set of rows in l with the same key value.
 
-The code uses the following:
-
-```
-      double lhsAdjNdv = slots.lhsNdv();
-      if (slots.lhsNumRows() > lhsCard) lhsAdjNdv *= lhsCard / slots.lhsNumRows();
-      double rhsAdjNdv = slots.rhsNdv();
-      if (slots.rhsNumRows() > rhsCard) rhsAdjNdv *= rhsCard / slots.rhsNumRows();
-      long joinCard = Math.round((lhsCard / Math.max(1, Math.max(lhsAdjNdv, rhsAdjNdv))) *
-          rhsCard);
-```
-
-Where:
-
-* `lhsCard` is the output cardinality of the l (previous join) table or `|l|`
-* `rhsCard` is the output cardinality of the r (scanned) table or `|scan(r)|`
-* `slots.lhsNdv()` is the NDV of the left key or `ndv(l.a)`
-* `slots.lnsNumRows()` is the cardinality of the LHS table, or `|l|`
-* `slots.rhsNdv()` is the NDV of the right key or `ndv(r.a)`
-* `slots.rnsNumRows()` is the cardinality of the LHS table, or `|r|`
-
-Translated to our notation:
-
-```
-adjNdv(l.a) = ndv(l.a) * ( |scan(l)| / |l| if |l| > |scan(l)|, 1 otherwise )
-adjNdv(r.b) = ndv(r.b) * ( |scan(r)| / |r| if |r| > |scan(r)|, 1 otherwise )
-|join| = |scan(l)| * |scan(r)| / max( adjNdv(l.a), adjNdv(r.b) )
-```
-
-Since `|scan(x)| <= |x|` we can reduce the above to:
-
-```
-adjNdv(l.a) = ndv(l.a) * |scan(l)| / |l|
-adjNdv(r.b) = ndv(r.b) * |scan(r)| / |r|
-|join| = |scan(l)| * |scan(r)| / max( adjNdv(l.a), adjNdv(r.b) )
-```
-
-For one case:
-
-```
-|join| = |scan(l)| * |scan(r)| / adjNdv(l.a)
-       = |scan(l)| * |scan(r)| / (ndv(l.a) * |scan(l)| / |l|)
-       = |scan(l)| * |scan(r)| * |l| / (ndv(l.a) * |scan(l)|)
-       = |scan(l)| * |scan(r)| * (|l| / |scan(l)|) / ndv(l.a)
-```
-
-Comparing the two results
-
-```
-|l >< r|  = |scan(l)| * |scan(r)| / ndv(l.a)
-         != |scan(l)| * |scan(r)| * (|l| / |scan(l)|) / ndv(l.a)
-```
-
-The only way we get the code's answer is if we assume `|l| / |scan(r)| = 1` which seems unlikely. That is, the code applies an unnecessary multiplication factor that increases as the ratio of scanned rows decreases.
-
-So, another bug. Let's check.
+Let's check if the derived formula makes sense.
 
 * `|l| = 10000`
 * `|r| = 100`
@@ -475,7 +431,7 @@ So, another bug. Let's check.
 * `ndv(l.a) = 40`
 * `ndv(r.a) = 20`
 
-So:
+Let's start with an intuitive analysis:
 
 ```
 |l >< r| = |l| * |r| * adjustments
@@ -510,18 +466,6 @@ p(match) = ndv(r.b) / ndv(l.a) if ndv(r.b) < ndv(l.a),
 ```
 
 Which all works out.
-
-Using the code's formula:
-
-```
-|l >< r| = |scan(l)| * |scan(r)| * (|l| / |scan(l)|) / ndv(l.a)
-         = (|scan(l)| / |scan(l)|) * |scan(r)| * |l| / ndv(l.a)
-         = |scan(r)| * |l| / ndv(l.a)
-         = 50 * 10,000 / 50
-         = 10,000
-```
-
-Which does not quite work out.
 
 ## Compound Keys
 
@@ -559,29 +503,38 @@ Here, a Impala cannot detect the primary key. Instead, Impala would need an exte
 
 The above analysis reveals that the code is a bit overly complex: that there are not two cases ("PK/FK" and "generic") but just one.
 
-Consider the generic formula, assuming all table rows for simplicity:
+Consider the generic formula worked out above:
 
 ```
-|l >< r| = |l| * |r| * (|r| / ndv(r.b)) * p(match)
+p(match) = ndv(r.b) / ndv(l.a) if ndv(r.b) < ndv(l.a),
+           ndv(l.a) / ndv(r.b) otherwise
+|l >< r| = |scan(l)| * |scan(r)| / ndv(r.b) * p(match)
 ```
 
-Intuitively, each row from the left size matches a group of rows on the right hand side. How big is that group? It is the total rows divided by the ndv of the right hand key (assuming uniform key distribution), or:
+Intuitively, each row from the left size matches a group of rows on the right hand side. How big is that group? It is the total rows divided by the ndv of the right hand key (assuming uniform key distribution). As explained above, it is:
 
 ```
 |r 𝜎 r.b=x| = |r| / ndv(r.b)
 ```
 
+Assuming a uniform reduction via a non-key filter:
+
+```
+|scan(r 𝜎 r.b=x)| = |scan(r)| / ndv(r.b)
+```
+
 The formula is the "the cardinality of a selection of table r where r.b equals some key value x". That's a mouthful, so let's abbreviate:
 
 ```
-|r.b| = |r| / ndv(r.b)
+|r.b|       = |r| / ndv(r.b)
+|scan(r.b)| = |scan(r)| / ndv(r.b)
 ```
 
-We can now rewrite the equation above:
+We can now rewrite the generic-case equation from above:
 
 ```
-|l >< r| = |l| * |r| * (|r| / ndv(r.b)) * p(match)
-         = |l| * |r| * |r.b| * p(match)
+|l >< r| = |scan(l)| * |scan(r)| / ndv(r.b) * p(match)
+         = |scan(l)| * |scan(r.b)| * p(match)
 ```
 
 What happens as the number of right-hand keys increases? The group size decreases. The largest that the `ndv(r.b)` can get is `|r|`, so in the limit the group size goes to 1.
@@ -589,13 +542,13 @@ What happens as the number of right-hand keys increases? The group size decrease
 Let's assume we know from metadata that `ndv(r.b) = |r|`, then we can ignore the group size term, so:
 
 ```
-|l >< r| = |l| * |r.b| * p(match)
+|l >< r| = |scan(l)| * |scan(r.b)| * p(match)
 
 |r.b| = 1
 
-|l >< r| = |l| * |r.b| * p(match)
-         = |l| * 1 * p(match)
-         = |l| * p(match)
+|l >< r| = |scan(l)| * |scan(r.b)| * p(match)
+         = |scan(l)| * 1 * p(match)
+         = |scan(l)| * p(match)
 ```
 
 Now, let's recall the formula used in the 1:M ("PK/FK") case:
@@ -606,5 +559,27 @@ Now, let's recall the formula used in the 1:M ("PK/FK") case:
 
 They are identical.
 
-If we compare the full formula, the considers scan cardinalities:
+But, what about that `p(match)` term, perhaps that is different in the two cases. In the one case, it tells us a M:N probability, in the other it tells us the M:1 probability. Let's check:
 
+```
+p(match) = ndv(d.fk) / ndv(m.pk) if ndv(d.fk) < ndv(m.pk),
+           ndv(m.pk) / ndv(d.fk) otherwise.
+p(match) = ndv(r.b) / ndv(l.a) if ndv(r.b) < ndv(l.a),
+           ndv(l.a) / ndv(r.b) otherwise
+```
+
+Except for a difference in names, the formulas are identical. This means that the M:1 case is automatically handled by the M:N case, with 1 simply a degenerate value for N.
+
+This, in turn, means that Impala need not implement two cardinality estimation paths; a single path will suffice.
+
+Let's double check.
+
+How does the code pick the M:1 path? By considering if `ndv(r.b) = |r|`. If so, then `r` is actually `m` (a master table and `l` is `d` (a detail table) and we have the FK/PK case.
+
+On the other hand, if `ndv(r.b) < |r|`, we have a M:N case, each row in `l` matches multiple rows in `r` and we have the generic case.
+
+But, what if `ndv(r.b)` is less then `|r|` by a small amount, say 10%? That means each row in `l` will match mostly one row, but about 10% of the time it will match two. So, the generic formula for this case should be close to the FK/PK formula. What if the difference is 5% or 1%? The generic formula should match even closer to the FK/PK formula. Finally when the difference is 0%, the generic formula must converge with the FK/PK formula.
+
+Said another way, as the M:N groups on the "N" side get ever smaller, they will converge on a group size of 1, which is the M:1 case.
+
+Given all this, the M:1 (FK/PK) formula *must* be a special case of the more generic M:N (generic) formula.
