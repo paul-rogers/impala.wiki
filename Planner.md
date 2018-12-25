@@ -590,3 +590,58 @@ ndv(uid) * ndv(sid) = 90,000 ~= |student| = 10,000
 ```
 
 Here, a Impala cannot detect the primary key. Instead, Impala would need an external hint. An RDBMS would define a unique index on these keys, which is a dead giveaway. Perhaps HMS can provide something similar.
+
+## Simplifying the Problem
+
+The above analysis reveals that the code is a bit overly complex: that there are not two cases ("PK/FK" and "generic") but just one.
+
+Consider the generic formula, assuming all table rows for simplicity:
+
+```
+|l >< r| = |l| * |r| * (|r| / ndv(r.b)) * p(match)
+```
+
+Intuitively, each row from the left size matches a group of rows on the right hand side. How big is that group? It is the total rows divided by the ndv of the right hand key (assuming uniform key distribution), or:
+
+```
+|r 𝜎 r.b=x| = |r| / ndv(r.b)
+```
+
+The formula is the "the cardinality of a selection of table r where r.b equals some key value x". That's a mouthful, so let's abbreviate:
+
+```
+|r.b| = |r| / ndv(r.b)
+```
+
+We can now rewrite the equation above:
+
+```
+|l >< r| = |l| * |r| * (|r| / ndv(r.b)) * p(match)
+         = |l| * |r| * |r.b| * p(match)
+```
+
+What happens as the number of right-hand keys increases? The group size decreases. The largest that the `ndv(r.b)` can get is `|r|`, so in the limit the group size goes to 1.
+
+Let's assume we know from metadata that `ndv(r.b) = |r|`, then we can ignore the group size term, so:
+
+```
+|l >< r| = |l| * |r.b| * p(match)
+
+|r.b| = 1
+
+|l >< r| = |l| * |r.b| * p(match)
+         = |l| * 1 * p(match)
+         = |l| * p(match)
+```
+
+Now, let's recall the formula used in the 1:M ("PK/FK") case:
+
+```
+|d >< m| = |d| * p(match)
+```
+
+They are identical.
+
+If we compare the full formula, the considers scan cardinalities:
+
+
