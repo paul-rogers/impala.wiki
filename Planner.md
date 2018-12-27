@@ -511,7 +511,7 @@ p(match) = ndv(r.b) / ndv(l.a) if ndv(r.b) < ndv(l.a),
 |l >< r| = |scan(l)| * |scan(r)| / ndv(r.b) * p(match)
 ```
 
-Intuitively, each row from the left size matches a group of rows on the right hand side. How big is that group? It is the total rows divided by the ndv of the right hand key (assuming uniform key distribution). As explained above, it is:
+Intuitively, each row from the left side matches a group of rows on the right hand side. How big is that group? It is the total rows divided by the ndv of the right hand key (assuming uniform key distribution). As explained above, it is:
 
 ```
 |r 𝜎 r.b=x| = |r| / ndv(r.b)
