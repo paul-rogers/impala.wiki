@@ -586,7 +586,7 @@ Given all this, the M:1 (FK/PK) formula *must* be a special case of the more gen
 
 ## Revisiting from First Principles
 
-The analysis above suggests we revisit the core ideas behind Impala plan optimization. As noted, we have to parallel goals:
+The analysis above suggests we revisit the core ideas behind Impala plan optimization. As noted, we have two parallel goals:
 
 * Minimize hash table size, determined by build cardinality
 * Minimize join output cardinality
