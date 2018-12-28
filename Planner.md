@@ -8,6 +8,13 @@ Major steps:
 * Distributed plan —> (planner) —> executable fragments
 * Executable fragments —> Thrift
 
+### References
+
+Join planning is a well-explored field. Some good references:
+
+* Ramakrishnan & Gehrke, "Database Management Systems", 2e, Chapter 14. (There is a newer edition available.) [R&K]
+* Swami & Schiefer, [On the Estimation of Join Result Sizes](https://pdfs.semanticscholar.org/2735/672262940a23cfce8d4cc1e25c0191de7da7.pdf) [S&S]
+
 ## Optimization in Impala
 
 Note that Impala does not use a "logical plan" or optimizer in the classic sense. The focus is on producing an executable plan and is based on the assumption that moving from an AST to a distributed plan is a simple, deterministic process. Impala does not evaluate alternatives: it assumes that there is one correct mapping for all plans.
@@ -124,16 +131,28 @@ Note that there is no special handling for large build-side cardinalities. Perha
 
 Note also that there is no special handling of the O(n^2) problem with a nested loop join for large input cardinalities. Perhaps since Impala is specialized for 1:M relationships ("FK/FK" relations) the issue does not arise in practice.
 
+## Assumptions
+
+Impala uses a number of industry-standard assumptions:
+
+* Left-deep plans (R&K, 2e, page 292)
+* Data shape (S&S, section 2):
+  1. Independence: Within each relation, values chosen from distinct columns that are involved in join predicates are independent.
+  2. Uniformity of Attribute Values: The distinct values in a join column appear equifrequently in the column.
+  3. Containment: When joining two tables, the set of values in the join column with the smaller column cardinality is a subset of the set of values in the join column with the larger column cardinality.
+
+Note that, in the following discussion, we relax constraint 3 (containment) for table-to-table joins.
+
 ## Join Cardinality Estimation
 
-Join cardinality is estimated in {{JoinNode.computeStats()}}, and especially in {{getJoinCardinality()}}, which implements the infamous "FK/PK" heuristics. "The FK/PK detection logic is based on the assumption that most joins are FK/PK. ... In the absence of relevant stats, we assume FK/PK with a join selectivity of 1." As noted above, M:1 is more common name for "FK/PK".
+Join cardinality is estimated in `JoinNode.computeStats()`, and especially in `getJoinCardinality()`, which implements the infamous "FK/PK" heuristics. "The FK/PK detection logic is based on the assumption that most joins are FK/PK. ... In the absence of relevant stats, we assume FK/PK with a join selectivity of 1." As noted above, M:1 is more common name for "FK/PK".
 
-Earlier logic ensured that the larger table is on the probe (left) side. So, the code assumes that the L is the detail table with the foreign key (FK), while the smaller build-side table is the master table with the primary key (PK). That is L:R is M:1, joined on {{L.<FK> = R.<PK>}}.
+Earlier logic ensured that the larger table is on the probe (left) side. So, the code assumes that the L is the detail table with the foreign key (FK), while the smaller build-side table is the master table with the primary key (PK). That is L:R is M:1, joined on `L.<FK> = R.<PK>`.
 
 Next, let's translate the code's naming to the more traditional (and descriptive, if somewhat offensive) RDBMS naming:
 
-* *master table:* the 1 side fo the M:1 relationship, has a unique primary key (PK) typically enforced via a unique index. Referred to as the R (build) table in Impala. We will use the symbol {{m}} for the master table, and {{m.pk}} for the (presumed) primary key column.
-* *detail table:* the M side of the M:1 relationship, has a non-unique foreign key (FK) that points to one entry in the master table. Referred to as the L (probe) table in Impala. We will use the symbol {{d}} for the detail table, and {{d.fk}} for the (presumed) foreign key column.
+* *master table:* the 1 side fo the M:1 relationship, has a unique primary key (PK) typically enforced via a unique index. Referred to as the R (build) table in Impala. We will use the symbol `m` for the master table, and `m.pk` for the (presumed) primary key column.
+* *detail table:* the M side of the M:1 relationship, has a non-unique foreign key (FK) that points to one entry in the master table. Referred to as the L (probe) table in Impala. We will use the symbol `d` for the detail table, and `d.fk` for the (presumed) foreign key column.
 
 And, we need some notation:
 
