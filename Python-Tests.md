@@ -2,7 +2,7 @@ Impala uses [pytest](https://docs.pytest.org/en/latest/contents.html) for testin
 
 Tests work best when you have a good understanding of the source code; they are not meant to be be self documenting or to explain problems that they find.
 
-Tests are extremely verbose, but are somewhat tight lipped about reporting failures. That is, you can get thousands of lines of output, but no clear indication if something failed or what it is. Veterans know where to look, but newbies can get lost.
+Tests are extremely verbose, but are somewhat tight lipped about explaining failures. That is, you can get thousands of lines of output, but no clear indication if something failed or what it is. Veterans know where to look, but newbies can get lost.
 
 ## Exit Codes
 
