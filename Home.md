@@ -5,4 +5,5 @@
 * [[Metadata]]
 * [[Planner Join Notation]]
 * [[Planner]]
+* [[Functional Test Schema Definition]]
 
