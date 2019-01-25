@@ -1,4 +1,4 @@
-Impala uses [purest](https://docs.pytest.org/en/latest/contents.html) for testing. The test files are deeply wrapped, however, by a set of ad-hoc scripts so that the pytest aspect can be hard to see.
+Impala uses [pytest](https://docs.pytest.org/en/latest/contents.html) for testing. The test files are deeply wrapped, however, by a set of ad-hoc scripts so that the pytest aspect can be hard to see.
 
 Tests are extremely verbose, but are somewhat tight lipped about reporting failures. That is, you can get thousands of lines of output, but no clear indication if something failed or what it is. Veterans know where to look, but newbies can get lost.
 
