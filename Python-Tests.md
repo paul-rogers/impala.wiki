@@ -1,4 +1,6 @@
-Impala uses [pytest](https://docs.pytest.org/en/latest/contents.html) for testing. The test files are deeply wrapped, however, by a set of ad-hoc scripts so that the pytest aspect can be hard to see.
+Impala uses [pytest](https://docs.pytest.org/en/latest/contents.html) for testing. The test files are deeply wrapped, however, by a set of ad-hoc scripts so that the pytest aspect can be hard to see. Impala tests are run using the [`${IMPALA_HOME}/tests/run-tests.py`](https://cwiki.apache.org/confluence/display/IMPALA/How+to+load%2C+run%2C+and+create+new+Impala+tests) script.
+
+Tests work best when you have a good understanding of the source code; they are not meant to be be self documenting or to explain problems that they find.
 
 Tests are extremely verbose, but are somewhat tight lipped about reporting failures. That is, you can get thousands of lines of output, but no clear indication if something failed or what it is. Veterans know where to look, but newbies can get lost.
 
