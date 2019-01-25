@@ -6,4 +6,5 @@
 * [[Planner Join Notation]]
 * [[Planner]]
 * [[Functional Test Schema Definition]]
+* [[Python Tests]]
 
