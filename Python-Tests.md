@@ -4,6 +4,13 @@ Tests work best when you have a good understanding of the source code; they are 
 
 Tests are extremely verbose, but are somewhat tight lipped about explaining failures. That is, you can get thousands of lines of output, but no clear indication if something failed or what it is. Veterans know where to look, but newbies can get lost.
 
+## Exploration Strategies
+
+* core - ??
+* exhaustive - ??
+
+Core is run in the pre-review tests. Levels are not cumulative: tests that run in core do not (may not?) run in exhaustive.
+
 ## Exit Codes
 
 It does appear that pytest exit codes are reported in Impala logs. See [this page](https://docs.pytest.org/en/latest/usage.html) for the list. In particular 0 means good, 1 means a test failed, anything else means that something is broken.
