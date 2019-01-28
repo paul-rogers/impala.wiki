@@ -4,6 +4,18 @@ Impala loads a great variety of tables for functional testing. Occasionally we f
 * `/testdata/datasets/functional/schema_constraints.csv` - Instructions for how to apply the schema.
 * `/testdata/<name>/data.csv` - Data for the table (optional).
 
+## Overview
+
+The [[Data Loading]] process involves three main steps:
+
+* Generate the data itself into a CSV file (optional)
+* Generate SQL statements from a template and "helper" files,
+* Execute the statements using Impala or Hive to create and populate the tables.
+
+Most tables are partitioned and require statements to define partitions in HMS if data is loaded directly into HDFS (as is done in the load scripts? Else, shouldn't Hive or Impala know when they create partitions themselves?)
+
+The SQL generation step produces SQL for a wide variety of data sources and formats: Avro, HBase, ORC, RC, SequenceFile, Text with bzip, Text with Lzo compression, plain text, Kudu, Impala, etc.
+
 ## Schema Template
 
 Define the schema in the schema template. This file defines the components of a {{CREATE TABLE}} statement used by a file called `generate-schema-statements.py` to create the actual SQL statements for each supported data format (HBase; HDFS Parquet, text, etc.; Kudu).
@@ -52,7 +64,7 @@ The sections are:
 
 ### `DATASET`
 
-The name of the database in which the table resides. Should be `functional` for functional (Planner) tests.
+The name of the database in which the table resides. Should be `functional` for functional (Planner) tests. SQL generation uses this as a base name and will generation many variation such as `functional_rc_def` etc. As best as I can tell, the base name itself (e.g. `functional`) is used for the "none, none" variation of text files.
 
 ### `BASE_TABLE_NAME`
 
@@ -97,6 +109,20 @@ The following variables appear to be supported:
 
 Comments are not supported in the schema template file despite code that attempts to handle them in `generate-schema-statements.py`. You can include SQL comments in sections that allow SQL. But, you cannot include comments to describe the schema itself as they will cause the job to fail (with a very cryptic error.)
 
+## Generated Files
+
+`generate-schema-statements.py` generates two sets of files.
+
+'create-<db>-query-<mode>-<tool>-generated-<format>.sql` contains the `CREATE TABLE` and `ALTER TABLE .. ADD PARTITION` statements which are generated from the template file.
+
+'load-<db>-query-<mode>-<tool>-generated-<format>.sql` contains customer (not from template) `CREATE TABLE` and `CREATE VIEW` statements along with `LOAD DATA` statements for all tables. Contains custom load statements such as the following which copies data from one table to another:
+
+```
+INSERT OVERWRITE TABLE functional.manynulls                                               
+SELECT id, if((id div 500) % 2 = 0, NULL, id) as nullcol                                  
+FROM functional.alltypesagg;  
+```
+
 ## Troubleshooting
 
 God help you is all I can say. Errors occur, but are not clearly reported. The following is a typical error output:
@@ -129,4 +155,3 @@ Your mission is to paw through dozens of log files trying to figure out what mig
 The first thing everyone suggests is that you ran out of disk space. Loading data takes ~100-150GB of disk. The error could appear in any of the log files: HDFS, Kudu, HMS... Or, you can simply use `df` to check disk space.
 
 In the end, you may need to delete the VM on which you are running Impala and create a new one. (I had one failure that no one could diagnose: I had to build an entirely new machine to recover.)
-
