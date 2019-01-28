@@ -60,37 +60,55 @@ The file must start and end with the `====` line, and this separator must appear
 
 Each section is introduced by a `----` section line including the section name. Only the defined section names are allowed: any other names, or variations on spelling, etc., will cause a cryptic error.
 
+### Sections
+
 The sections are:
 
-### `DATASET`
+#### `DATASET`
+
+Required.
 
 The name of the database in which the table resides. Should be `functional` for functional (Planner) tests. SQL generation uses this as a base name and will generation many variation such as `functional_rc_def` etc. As best as I can tell, the base name itself (e.g. `functional`) is used for the "none, none" variation of text files.
 
-### `BASE_TABLE_NAME`
+#### `BASE_TABLE_NAME`
+
+Required.
 
 The name of the table. The name must be valid for all storage systems on which it will appear: HBase, HMS, Kudu and HDFS. Impala seems to prefer terse, abbreviated names in all lower case: "alltypesinsert", not "All_Insert_Types" and not "AllTypesInsert". Underscores appear to be OK.
 
-### `COLUMNS`
+#### `COLUMNS`
+
+Required.
 
 The list of columns in the table in the form "name type" without a trailing comma. It seems you can either use this section (and the scripts will generate the SQL) or use the `CREATE` section to specify the SQL yourself.
 
-### `PARTITION_COLUMNS`
+#### `PARTITION_COLUMNS`
+
+Optional, needed for template tables with partitions.
 
 The list of partition columns allows (it seems) for HDFS (and perhaps Kudu) but not HBase. If provided, the scripts will generate the `PARTITIONED BY` clause for the `CREATE TABLE` statement. Ignored (I think) if the `CREATE` section appears.
 
-### `CREATE`
+#### `CREATE`
+
+Optional, use instead of a template.
 
 Provide the `CREATE TABLE` SQL. Allows variable substitution using names defined below. Variable substitution is of the form `{name}`. Apparently used for table creation through Impala.
 
-### `CREATE_HIVE`
+#### `CREATE_HIVE`
+
+Optional, use instead of a template.
 
 Alternative to `CREATE` (I think) used to create the table via Hive instead of Impala. Name substitution is available.
 
-### `ROW_FORMAT`
+#### `ROW_FORMAT`
+
+Required (?) if using a template.
 
 The row format clause to append to the `CREATE TABLE` statement when the script generates the statement.
 
-### `HBASE_REGION_SPLITS`
+#### `HBASE_REGION_SPLITS`
+
+Required (?) for if using an template that will create an HBase table.
 
 HBase region splits used only for HBase tables. Omitted for tables not stored in HBase (as specified in the constraints file.)
 
@@ -108,6 +126,31 @@ The following variables appear to be supported:
 ### Comments
 
 Comments are not supported in the schema template file despite code that attempts to handle them in `generate-schema-statements.py`. You can include SQL comments in sections that allow SQL. But, you cannot include comments to describe the schema itself as they will cause the job to fail (with a very cryptic error.)
+
+## Constraints
+
+The scripts are designed to load each test table into all storage engines (HDFS, HBase, Kudu) in all formats. However, each format and storage engine has its own quirks and limitations. The `schema-constraints.csv` file identifies those constraints. (Though it is a CSV file, it really just has a single column). For example:
+
+```
+table_name:manynulls, constraint:exclude, table_format:hbase/none/none
+```
+
+The fields are name/value pairs. The keys are:
+
+* `table_name` the name of the table as given in the `BASE_TABLE_NAME` section.
+* `constraint` one of:
+  * `exclude` (all but the named format)
+  * `restrict_to` (only the named format)
+  * `only` (?)
+* `table_format` a table format in the form of major format and variations.
+
+A table can appear multiple times to provide multiple constraints.
+
+The file allows comments:
+
+```
+# Tables with only one column are not supported in hbase.
+```
 
 ## Generated Files
 
@@ -155,3 +198,84 @@ Your mission is to paw through dozens of log files trying to figure out what mig
 The first thing everyone suggests is that you ran out of disk space. Loading data takes ~100-150GB of disk. The error could appear in any of the log files: HDFS, Kudu, HMS... Or, you can simply use `df` to check disk space.
 
 In the end, you may need to delete the VM on which you are running Impala and create a new one. (I had one failure that no one could diagnose: I had to build an entirely new machine to recover.)
+
+## Example: `manynulls`
+
+Here is an example of how the system works for a table created via SQL statements: the `manynulls` table. First, here is the definition in `functional_schema_template.py`:
+
+```
+====
+---- DATASET
+functional
+---- BASE_TABLE_NAME
+manynulls
+---- COLUMNS
+id int
+nullcol int
+---- ALTER
+-- Ensure the nulls are clustered together.
+ALTER TABLE {table_name} SORT BY (id);
+---- CREATE_KUDU
+DROP VIEW IF EXISTS {db_name}{db_suffix}.{table_name};
+DROP TABLE IF EXISTS {db_name}{db_suffix}.{table_name}_idx;
+
+CREATE TABLE {db_name}{db_suffix}.{table_name}_idx (
+  kudu_idx BIGINT PRIMARY KEY,
+  id INT,
+  nullcol INT NULL
+)
+PARTITION BY HASH (kudu_idx) PARTITIONS 3 STORED AS KUDU;
+CREATE VIEW {db_name}{db_suffix}.{table_name} AS
+SELECT id, nullcol
+FROM {db_name}{db_suffix}.{table_name}_idx;
+---- DEPENDENT_LOAD
+INSERT OVERWRITE TABLE {db_name}{db_suffix}.{table_name}
+SELECT id, nullcol
+FROM {db_name}.{table_name};
+---- DEPENDENT_LOAD_KUDU
+INSERT into TABLE {db_name}{db_suffix}.{table_name}_idx
+SELECT row_number() over (order by id),
+       id, nullcol
+FROM {db_name}.{table_name};
+---- LOAD
+INSERT OVERWRITE TABLE {db_name}{db_suffix}.{table_name}
+SELECT id, if((id div 500) % 2 = 0, NULL, id) as nullcol
+FROM functional.alltypesagg;
+====
+```
+
+In `functional/schema-constraints.csv`:
+
+```
+# liketbl, tblwithraggedcolumns and manynulls all have
+# NULLs in primary key columns. hbase does not support
+# writing NULLs to primary key columns.
+table_name:manynulls, constraint:exclude, table_format:hbase/none/none
+```
+
+The table template gives rise to many versions of the table, except (as shown above) for HBase. Here is the one in `create-functional-query-exhaustive-impala-generated-text-none-none.sql`:
+
+```
+CREATE EXTERNAL TABLE IF NOT EXISTS functional.manynulls (                                                                              
+id int,                                                                                   
+nullcol int                                                                               
+)                                                                                         
+STORED AS TEXTFILE                                                                        
+LOCATION '/test-warehouse/manynulls';                                                     
+                                                                                          
+USE functional;                                                                           
+-- Ensure the nulls are clustered together.                                               
+ALTER TABLE manynulls SORT BY (id);
+```
+
+Notice that the `CREATE TABLE` uses the `DATASET`, `BASE_TABLE_NAME` and `COLUMNS` fields (this table has no partitions.)
+
+Then, the `DATASET` and `ALTER` sections are used to generate the block that contains `ALTER TABLE`.
+
+Then `load-functional-query-exhaustive-hive-generated-text-none-none.sql` contains the `LOAD` block:
+
+```
+INSERT OVERWRITE TABLE functional.manynulls                                               
+SELECT id, if((id div 500) % 2 = 0, NULL, id) as nullcol                                  
+FROM functional.alltypesagg;  
+```
