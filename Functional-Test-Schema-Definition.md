@@ -112,6 +112,18 @@ Required (?) for if using an template that will create an HBase table.
 
 HBase region splits used only for HBase tables. Omitted for tables not stored in HBase (as specified in the constraints file.)
 
+#### `ALTER`
+
+SQL statements to execute after `CREATE TABLE` before loading data. Often used to create partitions.
+
+#### `LOAD`
+
+SQL statements executed in Hive to load data into the table.
+
+#### `LOAD_DEPENDENT`
+
+???
+
 ### Variables
 
 The following variables appear to be supported:
