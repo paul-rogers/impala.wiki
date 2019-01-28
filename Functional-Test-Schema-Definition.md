@@ -320,3 +320,10 @@ INSERT OVERWRITE TABLE functional.manynulls
 SELECT id, if((id div 500) % 2 = 0, NULL, id) as nullcol                                  
 FROM functional.alltypesagg;  
 ```
+
+Finally, this table has no stats computed since the table does not appear in the list in `compute-stats.sh`:
+
+```
+    --table_names="alltypes,alltypesagg,alltypesaggmultifilesnopart,alltypesaggnonulls,
+    alltypessmall,alltypestiny,jointbl,dimtbl,stringpartitionkey,nulltable,alltypespart"
+```
