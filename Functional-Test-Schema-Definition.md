@@ -86,7 +86,7 @@ The list of columns in the table in the form "name type" without a trailing comm
 
 Optional, needed for template tables with partitions.
 
-The list of partition columns allows (it seems) for HDFS (and perhaps Kudu) but not HBase. If provided, the scripts will generate the `PARTITIONED BY` clause for the `CREATE TABLE` statement. Ignored (I think) if the `CREATE` section appears.
+The list of partition columns allows (it seems) for HDFS (and perhaps Kudu) but not HBase. If provided, the scripts will generate the `PARTITIONED BY` clause for the `CREATE TABLE` statement. Ignored (I think) if the `CREATE` section appears. Ignored for formats that do not support partitions. (That is, you do not have to use constraints (see below) to restrict the formats to those that support partitions.)
 
 #### `CREATE`
 
@@ -141,7 +141,7 @@ The fields are name/value pairs. The keys are:
 * `constraint` one of:
   * `exclude` (all but the named format)
   * `restrict_to` (only the named format)
-  * `only` (?)
+  * `only` for the given format, use only those tables listed with this option. (?)
 * `table_format` a table format in the form of major format and variations.
 
 A table can appear multiple times to provide multiple constraints.
@@ -151,6 +151,25 @@ The file allows comments:
 ```
 # Tables with only one column are not supported in hbase.
 ```
+
+## Compute Stats
+
+The file `${IMPALA_HOME}/testdata/bin/compute-table-stats.sh`:
+
+```
+# Runs compute table stats over a curated set of Impala test tables.
+```
+
+If you add a new table (called "new_table" below), add the line to the list of tables:
+
+```
+# Run compute stats over as many of the tables used in the Planner tests as possible.
+${COMPUTE_STATS_SCRIPT} --db_names=functional\
+    --table_names="alltypes,alltypesagg,alltypesaggmultifilesnopart,alltypesaggnonulls,
+    alltypessmall,alltypestiny,jointbl,dimtbl,stringpartitionkey,nulltable,new_table"
+```
+
+This line, by the way, tells you which table have stats and, by comparing this list with the full list from `SHOW TABLES`, which tables *do not* have stats.
 
 ## Generated Files
 
