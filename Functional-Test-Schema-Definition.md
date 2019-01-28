@@ -228,7 +228,17 @@ Your mission is to paw through dozens of log files trying to figure out what mig
 
 The first thing everyone suggests is that you ran out of disk space. Loading data takes ~100-150GB of disk. The error could appear in any of the log files: HDFS, Kudu, HMS... Or, you can simply use `df` to check disk space.
 
-In the end, you may need to delete the VM on which you are running Impala and create a new one. (I had one failure that no one could diagnose: I had to build an entirely new machine to recover.)
+For minor issues, check if the output mentions a log file for one of the generated SQL files:
+
+```
+21:57:29 Error executing hive SQL:
+  /home/user/Impala/logs/data_loading/sql/functional/load-functional-query-exhaustive-hive-generated-text-none-none.sql
+  See: /home/user/Impala/logs/data_loading/sql/functional/load-functional-query-exhaustive-hive-generated-text-none-none.sql.log
+```
+
+The log may provide hints. I saw one case where a lack of a semi-colon in a prior entry caused my new entry to fail.
+
+Sometimes things get so badly mangled that you may need to delete the VM on which you are running Impala and create a new one. (I had one failure that no one could diagnose: I had to build an entirely new machine to recover.)
 
 ## Example: `manynulls`
 
