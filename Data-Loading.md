@@ -9,6 +9,8 @@ Only the end-to-end tests can do ad-hoc loading as only those tests have visibil
 
 An overview of data loading is available [this overview](https://docs.google.com/document/d/1cvRkSMas3z3lehcQVP5mOphPhwyxdXKkjAgzV-5i7ww/edit) (which may be private). This page is more of a cheat-sheet for people already familiar with the tools.
 
+Note that running the data load will leave your terminal in a funky state: keyboard input won't echo and the window is of fixed size. Best to destroy the current terminal session and start a new one after each data load.
+
 ## Loading Specific Tables
 
 If you need to add tables, you'll find it far faster to load just the specific tables or functional area in question rather than taking a half hour (or longer) to reload all data, only to learn that something is wrong in one of your scripts.
