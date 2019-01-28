@@ -5,6 +5,7 @@
 * [[Metadata]]
 * [[Planner Join Notation]]
 * [[Planner]]
+* [[Data Loading]]
 * [[Functional Test Schema Definition]]
 * [[Python Tests]]
 
