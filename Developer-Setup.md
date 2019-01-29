@@ -40,7 +40,7 @@ I've had poor luck using VNC: Impala tends to crash the server and client freque
 
 Start by installing [XQuartz](https://www.xquartz.org) on your Mac. (This is Apple's original XServer spun off as a separate project.)
 
-Install both the [client](https://wiki.x2go.org/doku.php/doc:newtox2go) (on your Mac) and the [server](https://wiki.x2go.org/doku.php/doc:installation:x2goserver) (on your Ubuntu host.) 
+Install both the X2Go [client](https://wiki.x2go.org/doku.php/doc:newtox2go) (on your Mac) and the [server](https://wiki.x2go.org/doku.php/doc:installation:x2goserver) (on your Ubuntu host.) 
 
 Using the "Single Application" mode seems to work best. Use the path to your Eclipse start script as the command when prompted.
 
