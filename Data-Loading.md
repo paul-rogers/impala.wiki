@@ -94,7 +94,7 @@ The script `bin/create-testdata.sh` generates test data using the Java class `or
 * AllTypesAggNoNulls
 * DecimalTiny
 
-The generated data is written to `${IMPALA_HOME}/testdata/target`, one directory per table, with data for each partition as a separate CSV file. Names are of the form `yymmdd.csv` with `yymmdd` representing a date partition. (However, the files contain date values outside the partition range.)
+The generated data is written to `${IMPALA_HOME}/testdata/target`, one directory per table, with data for each partition as a separate CSV file. The CSV files have no headers and minimal quotes. File names are of the form `yymmdd.csv` with `yymmdd` representing a date partition. (However, the files contain date values outside the partition range.)
 
 The script then converts CSV data to HBase using `org.apache.impala.datagenerator.CsvToHBaseConverter`.
 
